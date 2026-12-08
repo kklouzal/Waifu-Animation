@@ -220,6 +220,7 @@ async function assertWasmLocalToModelParity(): Promise<void> {
   );
   assertWasmPoseJobsParity(kernel);
   assertWasmPackedSamplingParity(kernel);
+  assertReleasedKernelMemoryIsReused(kernel);
   assertWasmSkinningParity(kernel);
   assertWasmAnimationRuntimeParity(kernel);
   await assertSimdDifferentialParity(kernel);
@@ -741,6 +742,31 @@ function assertWasmAnimationRuntimeParity(kernel: WaifuAnimationWasmKernel): voi
   fallbackPair.accelerated.dispose();
   capacityRuntime.dispose();
   independent.accelerated.dispose();
+}
+
+/**
+ * Clip assets and sampling contexts are created and destroyed with every layer change over a long
+ * session: released heap must be reused, so the cycle cannot grow linear memory without bound.
+ */
+function assertReleasedKernelMemoryIsReused(kernel: WaifuAnimationWasmKernel): void {
+  const fixture = createWasmKernelSyntheticFixture({ jointCount: 9, keyCount: 64, vertexCount: 0, phase: 0.31 });
+  const packed = buildPackedRuntimeAnimation(fixture.clip, fixture.skeleton);
+  const arena = kernel.createPoseArenaContext(fixture.skeleton, { poseCapacity: 2 });
+  const cycle = (): void => {
+    const asset = kernel.createPackedClipAsset(fixture.skeleton, packed);
+    const context = arena.createPackedSamplingContext(asset);
+    assert.equal(context.sampleTime(0.4, 1), WaKernelStatus.Ok);
+    assert.equal(context.destroy(), WaKernelStatus.Ok);
+    assert.equal(asset.destroy(), WaKernelStatus.Ok);
+  };
+  cycle();
+  const settled = kernel.memory.buffer.byteLength;
+  for (let index = 0; index < 2000; index += 1) cycle();
+  assert.equal(kernel.memory.buffer.byteLength, settled, "create/destroy cycles must reuse released kernel heap");
+  const offset = kernel.allocateBytes(64);
+  assert.equal(kernel.releaseBytes(offset, 64), WaKernelStatus.Ok);
+  assert.throws(() => kernel.releaseBytes(offset, 64), /release/, "a double release is a caller defect");
+  assert.equal(arena.destroy(), WaKernelStatus.Ok);
 }
 
 function assertWasmPackedSamplingParity(kernel: WaifuAnimationWasmKernel): void {

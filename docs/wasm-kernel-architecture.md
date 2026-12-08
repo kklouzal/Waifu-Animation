@@ -1,6 +1,6 @@
 # Mandatory Rust/WASM animation kernel
 
-Status: ABI v1.6. The retained Rust/WASM kernel is mandatory for the migrated numeric runtime. The package builds and ships a portable scalar-WASM artifact and a SIMD128-WASM artifact. Runtime initialization is fail-closed; there is no TypeScript execution fallback in `src/wasm-kernel.ts` or `src/runtime-wasm.ts`.
+Status: ABI v1.7. The retained Rust/WASM kernel is mandatory for the migrated numeric runtime. The package builds and ships a portable scalar-WASM artifact and a SIMD128-WASM artifact. Runtime initialization is fail-closed; there is no TypeScript execution fallback in `src/wasm-kernel.ts` or `src/runtime-wasm.ts`.
 
 ## Required initialization
 
@@ -59,6 +59,7 @@ Pose blend/additive/normalize, packed sampling, procedural corrections, and CPU 
 - Pose arenas and typed views survive memory growth through one memory-buffer/epoch contract. Callers refresh only when `wa_memory_epoch` or `wa_refresh_views_required` changes.
 - Setup may grow linear memory; steady-state jobs do not allocate or grow memory.
 - Destruction is explicit and deterministic. Stale generations fail with `WA_ERR_BAD_HANDLE`.
+- Destroyed objects return their heap ranges through `wa_free` (ABI 1.7). The kernel keeps released ranges in a bounded, coalesced first-fit free list that `wa_alloc` uses before the bump pointer grows, so create/destroy cycles (clip assets and sampling contexts follow layer changes) do not grow linear memory over a long session. Releasing a range twice or one outside the allocated heap fails with `WA_ERR_INVALID_ARG`.
 
 Semantics preserved by scalar and SIMD artifacts include finite repair, quaternion hemisphere selection and normalization, signed scale/additive ratios, mask truncation and zero-fill, blend threshold/rest fallback, loop/clamp/seek cache behavior, parent-before-child multi-root/range propagation, restored-last and explicit skin weights, joint remaps, normals/tangents, and ordered two-bone/aim/foot correction descriptors.
 

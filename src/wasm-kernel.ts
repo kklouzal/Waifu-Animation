@@ -19,6 +19,8 @@ export const WA_KERNEL_SKINNING_ABI_MINOR = 3;
 export const WA_KERNEL_PROCEDURAL_CORRECTIONS_ABI_MINOR = 4;
 export const WA_KERNEL_EXECUTION_MODE_ABI_MINOR = 5;
 export const WA_KERNEL_ROOT_MOTION_ABI_MINOR = 6;
+/** `wa_free`: released allocations are reused instead of growing linear memory. */
+export const WA_KERNEL_HEAP_RELEASE_ABI_MINOR = 7;
 
 export const WA_KERNEL_FEATURE_SCALAR_LOCAL_TO_MODEL = 1 << 0;
 export const WA_KERNEL_FEATURE_SCALAR_POSE_BLEND = 1 << 1;
@@ -126,6 +128,7 @@ export type WaKernelRawExports = {
   wa_refresh_views_required: (observedEpoch: number) => number;
   wa_heap_base: () => number;
   wa_alloc: (sizeBytes: number, alignment: number, outOffsetPtr: number) => number;
+  wa_free: (offset: number, sizeBytes: number, alignment: number) => number;
   wa_create_skeleton: (
     parentIndicesOffset: number,
     jointCount: number,
@@ -489,6 +492,7 @@ export function validateWaifuAnimationKernelExports(
     "wa_refresh_views_required",
     "wa_heap_base",
     "wa_alloc",
+    "wa_free",
     "wa_create_skeleton",
     "wa_create_avatar",
     "wa_destroy_handle",
@@ -505,6 +509,8 @@ export function validateWaifuAnimationKernelExports(
   if (minor < WA_KERNEL_ABI_MINOR) return { ok: false, reason: "abi-minor-too-old", major, minor, featureFlags };
   if (minor < WA_KERNEL_EXECUTION_MODE_ABI_MINOR)
     return { ok: false, reason: "execution-mode-abi-minor-too-old", major, minor, featureFlags };
+  if (minor < WA_KERNEL_HEAP_RELEASE_ABI_MINOR)
+    return { ok: false, reason: "heap-release-abi-minor-too-old", major, minor, featureFlags };
   if ((featureFlags & requiredFeatures) >>> 0 !== requiredFeatures >>> 0) {
     return { ok: false, reason: "missing-required-feature", major, minor, featureFlags };
   }
@@ -587,6 +593,30 @@ export function statusName(status: number): string {
     7: "WA_ERR_INTERNAL"
   };
   return names[status] ?? `WA_STATUS_${status}`;
+}
+
+/**
+ * Heap ranges one kernel object allocated. They are released together after its handles are
+ * destroyed, so objects created and destroyed over a long session (clip assets and sampling
+ * contexts follow every layer change) reuse memory instead of growing it without bound.
+ */
+class OwnedKernelMemory {
+  private readonly ranges: Array<readonly [offset: number, sizeBytes: number, alignment: number]> = [];
+
+  constructor(private readonly kernel: WaifuAnimationWasmKernel) {}
+
+  allocate(sizeBytes: number, alignment = DEFAULT_ALIGNMENT): number {
+    const offset = this.kernel.allocateBytes(sizeBytes, alignment);
+    this.ranges.push([offset, sizeBytes, alignment]);
+    return offset;
+  }
+
+  /** Releases every range once `destroyStatus` (the handle destruction) has succeeded, and returns it. */
+  releaseAfter(destroyStatus: WaKernelStatus): WaKernelStatus {
+    if (destroyStatus !== WaKernelStatus.Ok) return destroyStatus;
+    for (const [offset, sizeBytes, alignment] of this.ranges.splice(0)) this.kernel.releaseBytes(offset, sizeBytes, alignment);
+    return destroyStatus;
+  }
 }
 
 export class WaifuAnimationWasmKernel {
@@ -721,6 +751,18 @@ export class WaifuAnimationWasmKernel {
     this.refreshViewsIfNeeded();
     if (status !== 0) throw new Error(`WASM kernel allocation failed: ${statusName(status)}`);
     return this.dataView.getUint32(this.scratchOffset, true);
+  }
+
+  /**
+   * Returns an `allocateBytes` range (same size and alignment) once nothing references it. A full
+   * free list (`Capacity`) leaves the range unused; any other failure is a caller defect.
+   */
+  releaseBytes(offset: number, sizeBytes: number, alignment = DEFAULT_ALIGNMENT): WaKernelStatus {
+    const status: WaKernelStatus = this.exports.wa_free(offset, sizeBytes, alignment);
+    if (status !== WaKernelStatus.Ok && status !== WaKernelStatus.Capacity) {
+      throw new Error(`WASM kernel release of ${sizeBytes} bytes at ${offset} failed: ${statusName(status)}`);
+    }
+    return status;
   }
 
   createSkeleton(parentIndicesOffset: number, jointCount: number, parentIndicesCapacityBytes: number): number {
@@ -1079,6 +1121,8 @@ export class WaifuAnimationWasmKernel {
  * grows memory after construction.
  */
 export class WasmSkinningContext {
+  /** Kernel heap this object allocated, released when it is destroyed. */
+  private readonly memory: OwnedKernelMemory;
   readonly vertexCount: number;
   readonly influences: number;
   readonly paletteCount: number;
@@ -1138,6 +1182,7 @@ export class WasmSkinningContext {
     );
     if (models.length > this.modelMatrixCapacity) throw new Error("modelMatrices exceed retained modelMatrixCapacity");
     this.kernel = kernel;
+    this.memory = new OwnedKernelMemory(kernel);
     this.layouts = createRetainedSkinningLayouts(options, this.vertexCount, positionLayout);
 
     const inverseBytes = this.paletteCount * MAT4_BYTES;
@@ -1145,31 +1190,31 @@ export class WasmSkinningContext {
     const indexCount = this.vertexCount * influences;
     const storedWeightCount = this.weightMode === "explicit" ? influences : influences - 1;
     const weightCount = this.vertexCount * storedWeightCount;
-    this.inverseBindOffset = kernel.allocateBytes(Math.max(F32_BYTES, inverseBytes), MATRIX_ALIGNMENT);
-    this.remapOffset = remapBytes > 0 ? kernel.allocateBytes(remapBytes, DEFAULT_ALIGNMENT) : 0;
-    this.indicesOffset = kernel.allocateBytes(Math.max(F32_BYTES, indexCount * F32_BYTES), DEFAULT_ALIGNMENT);
-    this.weightsOffset = kernel.allocateBytes(Math.max(F32_BYTES, weightCount * F32_BYTES), DEFAULT_ALIGNMENT);
-    this.modelMatricesOffset = kernel.allocateBytes(this.modelMatrixCapacity * MAT4_BYTES, MATRIX_ALIGNMENT);
-    this.paletteOffset = kernel.allocateBytes(inverseBytes, MATRIX_ALIGNMENT);
+    this.inverseBindOffset = this.memory.allocate(Math.max(F32_BYTES, inverseBytes), MATRIX_ALIGNMENT);
+    this.remapOffset = remapBytes > 0 ? this.memory.allocate(remapBytes, DEFAULT_ALIGNMENT) : 0;
+    this.indicesOffset = this.memory.allocate(Math.max(F32_BYTES, indexCount * F32_BYTES), DEFAULT_ALIGNMENT);
+    this.weightsOffset = this.memory.allocate(Math.max(F32_BYTES, weightCount * F32_BYTES), DEFAULT_ALIGNMENT);
+    this.modelMatricesOffset = this.memory.allocate(this.modelMatrixCapacity * MAT4_BYTES, MATRIX_ALIGNMENT);
+    this.paletteOffset = this.memory.allocate(inverseBytes, MATRIX_ALIGNMENT);
     this.vectorPaletteOffset =
       options.vectorPalette === true || options.jointInverseTransposeMatrices !== undefined
-        ? kernel.allocateBytes(inverseBytes, MATRIX_ALIGNMENT)
+        ? this.memory.allocate(inverseBytes, MATRIX_ALIGNMENT)
         : 0;
-    this.positionsOffset = kernel.allocateBytes(Math.max(F32_BYTES, this.layouts.positions.length * F32_BYTES));
+    this.positionsOffset = this.memory.allocate(Math.max(F32_BYTES, this.layouts.positions.length * F32_BYTES));
     this.normalsOffset = this.layouts.normals
-      ? kernel.allocateBytes(Math.max(F32_BYTES, this.layouts.normals.length * F32_BYTES))
+      ? this.memory.allocate(Math.max(F32_BYTES, this.layouts.normals.length * F32_BYTES))
       : 0;
     this.tangentsOffset = this.layouts.tangents
-      ? kernel.allocateBytes(Math.max(F32_BYTES, this.layouts.tangents.length * F32_BYTES))
+      ? this.memory.allocate(Math.max(F32_BYTES, this.layouts.tangents.length * F32_BYTES))
       : 0;
-    this.outPositionsOffset = kernel.allocateBytes(Math.max(F32_BYTES, this.layouts.outPositions.length * F32_BYTES));
+    this.outPositionsOffset = this.memory.allocate(Math.max(F32_BYTES, this.layouts.outPositions.length * F32_BYTES));
     this.outNormalsOffset = this.layouts.outNormals
-      ? kernel.allocateBytes(Math.max(F32_BYTES, this.layouts.outNormals.length * F32_BYTES))
+      ? this.memory.allocate(Math.max(F32_BYTES, this.layouts.outNormals.length * F32_BYTES))
       : 0;
     this.outTangentsOffset = this.layouts.outTangents
-      ? kernel.allocateBytes(Math.max(F32_BYTES, this.layouts.outTangents.length * F32_BYTES))
+      ? this.memory.allocate(Math.max(F32_BYTES, this.layouts.outTangents.length * F32_BYTES))
       : 0;
-    this.descriptorOffset = kernel.allocateBytes(SKINNING_DESCRIPTOR_BYTES, DEFAULT_ALIGNMENT);
+    this.descriptorOffset = this.memory.allocate(SKINNING_DESCRIPTOR_BYTES, DEFAULT_ALIGNMENT);
     this.cachedBuffer = kernel.memory.buffer;
     this.refreshViewCaches();
     this.positionsViewCache.fill(0);
@@ -1380,7 +1425,7 @@ export class WasmSkinningContext {
   destroy(): WaKernelStatus {
     if (this.destroyed) return WaKernelStatus.BadHandle;
     this.destroyed = true;
-    return this.kernel.destroyHandle(this.handle);
+    return this.memory.releaseAfter(this.kernel.destroyHandle(this.handle));
   }
 
   refreshViews(): void {
@@ -1478,6 +1523,8 @@ export function runWasmSkinning(context: WasmSkinningContext): WasmSkinningRunRe
 
 /** Immutable packed animation copied once into retained WASM memory. */
 export class WasmPackedClipAsset {
+  /** Kernel heap this object allocated, released when it is destroyed. */
+  private readonly memory: OwnedKernelMemory;
   readonly handle: number;
   readonly jointCount: number;
   readonly trackCount: number;
@@ -1496,12 +1543,13 @@ export class WasmPackedClipAsset {
       );
     }
     this.kernel = kernel;
+    this.memory = new OwnedKernelMemory(kernel);
     this.animation = animation;
     this.jointCount = skeleton.joints.length;
     this.trackCount = animation.keyControllers.length;
-    this.tracksOffset = kernel.allocateBytes(this.trackCount * PACKED_TRACK_BYTES, DEFAULT_ALIGNMENT);
-    this.timesOffset = kernel.allocateBytes(animation.times.length * F32_BYTES, DEFAULT_ALIGNMENT);
-    this.valuesOffset = kernel.allocateBytes(animation.values.length * F32_BYTES, DEFAULT_ALIGNMENT);
+    this.tracksOffset = this.memory.allocate(this.trackCount * PACKED_TRACK_BYTES, DEFAULT_ALIGNMENT);
+    this.timesOffset = this.memory.allocate(animation.times.length * F32_BYTES, DEFAULT_ALIGNMENT);
+    this.valuesOffset = this.memory.allocate(animation.values.length * F32_BYTES, DEFAULT_ALIGNMENT);
     const view = kernel.dataViewForCurrentMemory();
     for (let index = 0; index < animation.times.length; index += 1) {
       view.setFloat32(this.timesOffset + index * F32_BYTES, animation.times[index]!, true);
@@ -1554,7 +1602,7 @@ export class WasmPackedClipAsset {
   destroy(): WaKernelStatus {
     if (this.destroyed) return WaKernelStatus.BadHandle;
     this.destroyed = true;
-    return this.kernel.destroyHandle(this.handle);
+    return this.memory.releaseAfter(this.kernel.destroyHandle(this.handle));
   }
 }
 
@@ -1567,6 +1615,8 @@ export type WasmPackedSamplingSnapshot = {
 
 /** Retained lower-key cache bound to one packed clip and one pose arena/avatar. */
 export class WasmPackedClipSamplingContext {
+  /** Kernel heap this object allocated, released when it is destroyed. */
+  private readonly memory: OwnedKernelMemory;
   readonly lowerKeysOffset: number;
   readonly handle: number;
   readonly transformOutputOffset: number;
@@ -1587,10 +1637,11 @@ export class WasmPackedClipSamplingContext {
   ) {
     if (asset.jointCount !== arena.jointCount) throw new Error("WASM packed clip and pose arena joint counts differ");
     this.kernel = kernel;
+    this.memory = new OwnedKernelMemory(kernel);
     this.arena = arena;
     this.asset = asset;
-    this.lowerKeysOffset = kernel.allocateBytes(asset.trackCount * F32_BYTES, DEFAULT_ALIGNMENT);
-    this.transformOutputOffset = kernel.allocateBytes(10 * F32_BYTES, DEFAULT_ALIGNMENT);
+    this.lowerKeysOffset = this.memory.allocate(asset.trackCount * F32_BYTES, DEFAULT_ALIGNMENT);
+    this.transformOutputOffset = this.memory.allocate(10 * F32_BYTES, DEFAULT_ALIGNMENT);
     this.handle = kernel.createSamplingContext(asset.handle, this.lowerKeysOffset, asset.trackCount);
     this.avatarHandle = avatarHandle;
   }
@@ -1693,7 +1744,7 @@ export class WasmPackedClipSamplingContext {
   destroy(): WaKernelStatus {
     if (this.destroyed) return WaKernelStatus.BadHandle;
     this.destroyed = true;
-    return this.kernel.destroyHandle(this.handle);
+    return this.memory.releaseAfter(this.kernel.destroyHandle(this.handle));
   }
 
   private sample(
@@ -1809,6 +1860,8 @@ export function createWasmClipSamplingContext(
  * materialization adapters and therefore are not allocation-free promises.
  */
 export class WasmPoseArenaContext {
+  /** Kernel heap this object allocated, released when it is destroyed. */
+  private readonly memory: OwnedKernelMemory;
   readonly skeleton: Skeleton;
   readonly jointCount: number;
   readonly groupCount: number;
@@ -1838,6 +1891,7 @@ export class WasmPoseArenaContext {
   constructor(kernel: WaifuAnimationWasmKernel, skeleton: Skeleton, options: WasmPoseArenaOptions = {}) {
     assertSupportedJointCount(skeleton.joints.length);
     this.kernel = kernel;
+    this.memory = new OwnedKernelMemory(kernel);
     this.skeleton = skeleton;
     this.jointCount = skeleton.joints.length;
     this.groupCount = Math.ceil(this.jointCount / 4);
@@ -1847,13 +1901,13 @@ export class WasmPoseArenaContext {
     this.layerCapacity = positiveCapacity(options.layerCapacity, 8, "layerCapacity");
     this.poseStrideBytes = this.groupCount * SOA_TRANSFORM_BYTES;
     this.maskStrideBytes = this.maskValueCapacity * PARENT_BYTES;
-    this.parentIndicesOffset = kernel.allocateBytes(this.jointCount * PARENT_BYTES, DEFAULT_ALIGNMENT);
-    this.poseArenaOffset = kernel.allocateBytes(this.poseCapacity * this.poseStrideBytes, DEFAULT_ALIGNMENT);
-    this.maskArenaOffset = kernel.allocateBytes(this.maskCapacity * this.maskStrideBytes, DEFAULT_ALIGNMENT);
-    this.layerDescriptorsOffset = kernel.allocateBytes(this.layerCapacity * BLEND_LAYER_BYTES, DEFAULT_ALIGNMENT);
-    this.modelPoseOffset = kernel.allocateBytes(this.jointCount * MAT4_BYTES, MATRIX_ALIGNMENT);
-    this.localToModelOptionsOffset = kernel.allocateBytes(OPTIONS_BYTES, DEFAULT_ALIGNMENT);
-    this.rootMatrixOffset = kernel.allocateBytes(MAT4_BYTES, DEFAULT_ALIGNMENT);
+    this.parentIndicesOffset = this.memory.allocate(this.jointCount * PARENT_BYTES, DEFAULT_ALIGNMENT);
+    this.poseArenaOffset = this.memory.allocate(this.poseCapacity * this.poseStrideBytes, DEFAULT_ALIGNMENT);
+    this.maskArenaOffset = this.memory.allocate(this.maskCapacity * this.maskStrideBytes, DEFAULT_ALIGNMENT);
+    this.layerDescriptorsOffset = this.memory.allocate(this.layerCapacity * BLEND_LAYER_BYTES, DEFAULT_ALIGNMENT);
+    this.modelPoseOffset = this.memory.allocate(this.jointCount * MAT4_BYTES, MATRIX_ALIGNMENT);
+    this.localToModelOptionsOffset = this.memory.allocate(OPTIONS_BYTES, DEFAULT_ALIGNMENT);
+    this.rootMatrixOffset = this.memory.allocate(MAT4_BYTES, DEFAULT_ALIGNMENT);
     this.cachedBuffer = kernel.memory.buffer;
     this.poseViewCache = this.createPoseViews();
     this.maskViewCache = this.createMaskViews();
@@ -2125,7 +2179,7 @@ export class WasmPoseArenaContext {
     this.destroyed = true;
     const avatarStatus = this.kernel.destroyHandle(this.avatarHandle);
     const skeletonStatus = this.kernel.destroyHandle(this.skeletonHandle);
-    return avatarStatus === WaKernelStatus.Ok ? skeletonStatus : avatarStatus;
+    return this.memory.releaseAfter(avatarStatus === WaKernelStatus.Ok ? skeletonStatus : avatarStatus);
   }
 
   refreshViews(): void {
@@ -2375,6 +2429,8 @@ export class WasmProceduralCorrectionContext {
 }
 
 export class WasmLocalToModelContext {
+  /** Kernel heap this object allocated, released when it is destroyed. */
+  private readonly memory: OwnedKernelMemory;
   readonly jointCount: number;
   readonly groupCount: number;
   readonly localPoseOffset: number;
@@ -2394,13 +2450,14 @@ export class WasmLocalToModelContext {
   constructor(kernel: WaifuAnimationWasmKernel, skeleton: Skeleton) {
     assertSupportedJointCount(skeleton.joints.length);
     this.kernel = kernel;
+    this.memory = new OwnedKernelMemory(kernel);
     this.jointCount = skeleton.joints.length;
     this.groupCount = Math.ceil(this.jointCount / 4);
-    this.parentIndicesOffset = kernel.allocateBytes(this.jointCount * PARENT_BYTES, DEFAULT_ALIGNMENT);
-    this.localPoseOffset = kernel.allocateBytes(this.groupCount * SOA_TRANSFORM_BYTES, DEFAULT_ALIGNMENT);
-    this.modelPoseOffset = kernel.allocateBytes(this.jointCount * MAT4_BYTES, MATRIX_ALIGNMENT);
-    this.optionsOffset = kernel.allocateBytes(OPTIONS_BYTES, DEFAULT_ALIGNMENT);
-    this.rootMatrixOffset = kernel.allocateBytes(MAT4_BYTES, DEFAULT_ALIGNMENT);
+    this.parentIndicesOffset = this.memory.allocate(this.jointCount * PARENT_BYTES, DEFAULT_ALIGNMENT);
+    this.localPoseOffset = this.memory.allocate(this.groupCount * SOA_TRANSFORM_BYTES, DEFAULT_ALIGNMENT);
+    this.modelPoseOffset = this.memory.allocate(this.jointCount * MAT4_BYTES, MATRIX_ALIGNMENT);
+    this.optionsOffset = this.memory.allocate(OPTIONS_BYTES, DEFAULT_ALIGNMENT);
+    this.rootMatrixOffset = this.memory.allocate(MAT4_BYTES, DEFAULT_ALIGNMENT);
     this.cachedBuffer = kernel.memory.buffer;
     this.localPoseViewCache = new Float32Array(
       this.cachedBuffer,
@@ -2437,7 +2494,7 @@ export class WasmLocalToModelContext {
     this.destroyed = true;
     const avatarStatus = this.kernel.destroyHandle(this.avatarHandle);
     const skeletonStatus = this.kernel.destroyHandle(this.skeletonHandle);
-    return avatarStatus === WaKernelStatus.Ok ? skeletonStatus : avatarStatus;
+    return this.memory.releaseAfter(avatarStatus === WaKernelStatus.Ok ? skeletonStatus : avatarStatus);
   }
 
   writeLocalPose(localPose: readonly Transform[]): void {

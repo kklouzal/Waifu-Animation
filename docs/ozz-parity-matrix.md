@@ -21,7 +21,7 @@ Priority:
 
 ## Intentional Non-1:1 Differences
 
-- `Waifu-Animation` ABI v1.6 stores retained transforms as padded four-joint SoA and model/palette matrices as contiguous caller-owned spans. TypeScript object materialization stays outside retained hot loops.
+- `Waifu-Animation` ABI v1.7 stores retained transforms as padded four-joint SoA and model/palette matrices as contiguous caller-owned spans. TypeScript object materialization stays outside retained hot loops.
 - Like Ozz jobs, kernel jobs validate handles, generations, alignment, bounds, capacities, hierarchy/ranges, and outputs before execution. TypeScript owns lifecycle, scheduling, import, and renderer adaptation.
 - Scalar-WASM is the non-SIMD compatibility implementation. SIMD-WASM uses v128 matrix lanes for local-to-model and skinning palettes behind the same ABI; jobs without a proven SIMD lane retain exact scalar-WASM dispatch inside the SIMD artifact.
 - Three.js and VRM concerns stay in `src/three.ts` and app adapters. Core pose math should stay renderer-agnostic.

@@ -6,7 +6,7 @@ use core::arch::wasm32;
 use core::panic::PanicInfo;
 
 pub const ABI_MAJOR: u32 = 1;
-pub const ABI_MINOR: u32 = 6;
+pub const ABI_MINOR: u32 = 7;
 pub const FEATURE_SCALAR_LOCAL_TO_MODEL: u32 = 1 << 0;
 pub const FEATURE_SCALAR_POSE_BLEND: u32 = 1 << 1;
 pub const FEATURE_SCALAR_ADDITIVE: u32 = 1 << 2;
@@ -292,6 +292,7 @@ impl LocalToModelOptions {
 static mut MEMORY_EPOCH: u32 = 0;
 static mut SIMD_EXECUTION_COUNT: u32 = 0;
 static mut BUMP_PTR: u32 = 0;
+static mut FREE_RANGES: FreeList = FreeList::empty();
 static mut SKELETONS: [SkeletonRecord; MAX_SKELETONS] = [SkeletonRecord::empty(); MAX_SKELETONS];
 static mut AVATARS: [AvatarRecord; MAX_AVATARS] = [AvatarRecord::empty(); MAX_AVATARS];
 static mut CLIPS: [ClipRecord; MAX_CLIPS] = [ClipRecord::empty(); MAX_CLIPS];
@@ -355,6 +356,35 @@ pub extern "C" fn wa_refresh_views_required(observed_epoch: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn wa_heap_base() -> u32 {
     heap_base()
+}
+
+/// Returns an allocation from `wa_alloc` (same size and alignment) to the heap once nothing uses
+/// it (its handle destroyed). Later allocations reuse it before linear memory grows; without this,
+/// every clip or sampling context created after one was released grew memory for good. Fails with
+/// `WA_ERR_INVALID_ARG` for a range that was not allocated or is already free; `WA_ERR_CAPACITY`
+/// when the free list is full (the range then stays unused).
+#[unsafe(no_mangle)]
+pub extern "C" fn wa_free(offset: u32, size_bytes: u32, alignment: u32) -> u32 {
+    let alignment = if alignment == 0 { 16 } else { alignment };
+    if !alignment.is_power_of_two() || alignment > 65_536 || !is_aligned(offset, alignment) {
+        return WA_ERR_INVALID_ARG;
+    }
+    let Some(size) = align_up(size_bytes, alignment) else {
+        return WA_ERR_INVALID_ARG;
+    };
+    let bump = unsafe { BUMP_PTR };
+    let Some(end) = offset.checked_add(size) else {
+        return WA_ERR_INVALID_ARG;
+    };
+    if size == 0 || offset < heap_base() || end > bump {
+        return WA_ERR_INVALID_ARG;
+    }
+    let free = unsafe { &mut *core::ptr::addr_of_mut!(FREE_RANGES) };
+    let status = free.give(offset, size);
+    if status == WA_OK {
+        unsafe { BUMP_PTR = free.trim(bump) };
+    }
+    status
 }
 
 #[unsafe(no_mangle)]
@@ -2433,6 +2463,7 @@ pub extern "C" fn wa_reset_for_test() -> u32 {
         }
         MEMORY_EPOCH = MEMORY_EPOCH.wrapping_add(1);
         BUMP_PTR = heap_base();
+        FREE_RANGES = FreeList::empty();
     }
     WA_OK
 }
@@ -3496,7 +3527,110 @@ fn read_options(offset: u32) -> LocalToModelOptions {
     }
 }
 
+/// Most released heap ranges kept for reuse (coalesced, so this bounds fragmentation, not bytes).
+const MAX_FREE_RANGES: usize = 1024;
+
+/// Released heap ranges `(offset, size)`, sorted by offset, disjoint and coalesced.
+#[derive(Clone, Copy)]
+struct FreeList {
+    ranges: [(u32, u32); MAX_FREE_RANGES],
+    count: usize,
+}
+
+impl FreeList {
+    const fn empty() -> Self {
+        Self { ranges: [(0, 0); MAX_FREE_RANGES], count: 0 }
+    }
+
+    /// First fit: carves `size` bytes at `alignment` out of a free range; what is left before
+    /// and after the block stays free.
+    fn take(&mut self, size: u32, alignment: u32) -> Option<u32> {
+        for index in 0..self.count {
+            let (start, length) = self.ranges[index];
+            let end = start + length;
+            let Some(aligned) = align_up(start, alignment) else {
+                continue;
+            };
+            let Some(block_end) = aligned.checked_add(size) else {
+                continue;
+            };
+            if block_end > end {
+                continue;
+            }
+            let lead = aligned - start;
+            let tail = end - block_end;
+            match (lead > 0, tail > 0) {
+                (false, false) => self.remove(index),
+                (true, false) => self.ranges[index] = (start, lead),
+                (false, true) => self.ranges[index] = (block_end, tail),
+                (true, true) => {
+                    if self.count == MAX_FREE_RANGES {
+                        continue;
+                    }
+                    self.ranges[index] = (start, lead);
+                    self.insert(index + 1, (block_end, tail));
+                }
+            }
+            return Some(aligned);
+        }
+        None
+    }
+
+    /// Adds a released range, merging it with free neighbours.
+    fn give(&mut self, offset: u32, size: u32) -> u32 {
+        let end = offset + size;
+        let index = self.ranges[..self.count].partition_point(|&(start, _)| start < offset);
+        let previous = index.checked_sub(1).map(|previous| self.ranges[previous]);
+        let next = (index < self.count).then(|| self.ranges[index]);
+        if previous.is_some_and(|(start, length)| start + length > offset) || next.is_some_and(|(start, _)| start < end) {
+            return WA_ERR_INVALID_ARG;
+        }
+        let joins_previous = previous.is_some_and(|(start, length)| start + length == offset);
+        let joins_next = next.is_some_and(|(start, _)| start == end);
+        match (joins_previous, joins_next) {
+            (true, true) => {
+                self.ranges[index - 1].1 += size + self.ranges[index].1;
+                self.remove(index);
+            }
+            (true, false) => self.ranges[index - 1].1 += size,
+            (false, true) => self.ranges[index] = (offset, size + self.ranges[index].1),
+            (false, false) => {
+                if self.count == MAX_FREE_RANGES {
+                    return WA_ERR_CAPACITY;
+                }
+                self.insert(index, (offset, size));
+            }
+        }
+        WA_OK
+    }
+
+    /// Hands a free range ending at the bump pointer back to it; returns the new bump pointer.
+    fn trim(&mut self, bump: u32) -> u32 {
+        match self.count.checked_sub(1).map(|last| self.ranges[last]) {
+            Some((start, length)) if start + length == bump => {
+                self.count -= 1;
+                start
+            }
+            _ => bump,
+        }
+    }
+
+    fn insert(&mut self, index: usize, range: (u32, u32)) {
+        self.ranges.copy_within(index..self.count, index + 1);
+        self.ranges[index] = range;
+        self.count += 1;
+    }
+
+    fn remove(&mut self, index: usize) {
+        self.ranges.copy_within(index + 1..self.count, index);
+        self.count -= 1;
+    }
+}
+
 fn alloc_bytes(size_bytes: u32, alignment: u32) -> Option<u32> {
+    if let Some(offset) = unsafe { &mut *core::ptr::addr_of_mut!(FREE_RANGES) }.take(size_bytes, alignment) {
+        return Some(offset);
+    }
     let mut bump = unsafe { BUMP_PTR };
     if bump == 0 {
         bump = heap_base();
@@ -3613,6 +3747,24 @@ fn panic(_info: &PanicInfo) -> ! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn free_list_reuses_coalesces_and_rejects_double_release() {
+        let mut free = FreeList::empty();
+        assert_eq!(free.give(1000, 100), WA_OK);
+        assert_eq!(free.give(1200, 100), WA_OK);
+        assert_eq!(free.give(1100, 100), WA_OK, "fills the gap");
+        assert_eq!(free.count, 1, "coalesced into one range");
+        assert_eq!(free.ranges[0], (1000, 300));
+        assert_eq!(free.give(1050, 10), WA_ERR_INVALID_ARG, "already free");
+        assert_eq!(free.take(64, 64), Some(1024), "aligned inside the range");
+        assert_eq!(free.ranges[..free.count], [(1000, 24), (1088, 212)]);
+        assert_eq!(free.take(500, 16), None);
+        assert_eq!(free.trim(1300), 1088, "the range at the top returns to the bump pointer");
+        assert_eq!(free.trim(1088), 1088);
+        assert_eq!(free.take(24, 8), Some(1000));
+        assert_eq!(free.count, 0);
+    }
 
     #[test]
     fn compose_identity_is_column_major_identity() {
