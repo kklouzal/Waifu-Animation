@@ -31,6 +31,7 @@ import {
   dampValue,
   ensureShortestQuat,
   euclideanModulo,
+  invertQuat,
   finiteNonNegative,
   isFiniteNumber,
   lengthVec3,
@@ -72,6 +73,15 @@ export type ThreeAnimationClipOptions = {
   targetRestChildDirection?: (humanBone: string, bone: Object3D) => ArrayLike<number> | null | undefined;
   /** Target VRM metaVersion. VRM0 targets use Pixiv's normalized-humanoid X/Z sign adaptation. */
   targetVrmMetaVersion?: string;
+  /**
+   * Rest world rotation of the bone's scene-graph parent, relative to the avatar root.
+   * normalized-humanoid-delta tracks are defined in a world-aligned rest frame (VRM
+   * normalized rigs, where every rest world rotation is identity). Raw glTF rigs (e.g.
+   * Blender/Unity exports with bone-along-Y axes) must supply it: the delta is conjugated
+   * into the parent's rest frame, `local = (P^-1 * delta * P) * rest`, and root translations
+   * are rotated by `P^-1`. Omitted or identity leaves normalized rigs unchanged.
+   */
+  targetParentRestWorldQuaternion?: (humanBone: string, bone: Object3D) => ArrayLike<number> | null | undefined;
   logger?: Pick<Console, "warn">;
   minimumDuration?: number;
 };
@@ -345,6 +355,7 @@ export function createThreeAnimationClip(clip: AnimationClip, options: ThreeAnim
   let runtimeDuration = playback.end - playback.start;
   const trackSourceNames: Record<string, string> = {};
   const mappedTrackNames = new Set<string>();
+  const clipUsesNormalizedHumanoidDeltas = clip.tracks.some((track) => track.rotationSpace === "normalized-humanoid-delta");
   const tracks = clip.tracks.flatMap((track) => {
     const boneName = track.humanBone ?? track.joint;
     if (!boneName) return [];
@@ -377,7 +388,8 @@ export function createThreeAnimationClip(clip: AnimationClip, options: ThreeAnim
           ? retargetNormalizedHumanoidDeltaTrackValues(
               sampleWindow.values,
               targetRestQuaternion,
-              options.targetVrmMetaVersion
+              options.targetVrmMetaVersion,
+              options.targetParentRestWorldQuaternion?.(String(boneName), bone)
             )
           : retargetQuaternionTrackValues(
               sampleWindow.values,
@@ -414,10 +426,14 @@ export function createThreeAnimationClip(clip: AnimationClip, options: ThreeAnim
       return [];
     }
     mappedTrackNames.add(trackName);
+    const parentRest =
+      property === "translation" && clipUsesNormalizedHumanoidDeltas
+        ? options.targetParentRestWorldQuaternion?.(String(boneName), bone)
+        : null;
     const threeTrack = new VectorKeyframeTrack(
       trackName,
       Float32Array.from(sampleWindow.times),
-      Float32Array.from(sampleWindow.values)
+      Float32Array.from(parentRest ? rotateVec3TrackValues(sampleWindow.values, invertQuat(cloneNormalizedQuat(parentRest))) : sampleWindow.values)
     );
     trackSourceNames[trackName] = `${String(boneName)}.${targetProperty}`;
     return [threeTrack];
@@ -453,13 +469,24 @@ function resolveThreeRotationSpace(
   return null;
 }
 
+function rotateVec3TrackValues(values: ArrayLike<number>, rotation: Quat): number[] {
+  const output: number[] = [];
+  for (let offset = 0; offset + 2 < values.length; offset += 3) {
+    output.push(...rotateVec3ByQuat(rotation, [values[offset] ?? 0, values[offset + 1] ?? 0, values[offset + 2] ?? 0]));
+  }
+  return output;
+}
+
 function retargetNormalizedHumanoidDeltaTrackValues(
   values: ArrayLike<number>,
   targetRestQuaternion: ArrayLike<number> | null | undefined,
-  targetVrmMetaVersion: string | undefined
+  targetVrmMetaVersion: string | undefined,
+  targetParentRestWorldQuaternion?: ArrayLike<number> | null
 ): { values: number[]; invalidSamples: number } {
   const adaptedValues = adaptNormalizedHumanoidRotationValuesForTargetVrmMetaVersion(values, targetVrmMetaVersion);
   const targetRest = targetRestQuaternion ? cloneNormalizedQuat(targetRestQuaternion) : null;
+  const parentRest = targetParentRestWorldQuaternion ? cloneNormalizedQuat(targetParentRestWorldQuaternion) : null;
+  const parentRestInverse = parentRest ? invertQuat(parentRest) : null;
   const output: number[] = [];
   let invalidSamples = 0;
   let previous: Quat | null = null;
@@ -471,7 +498,9 @@ function retargetNormalizedHumanoidDeltaTrackValues(
       adaptedValues[offset + 3] ?? 1
     ];
     if (isMalformedThreeQuaternion(raw)) invalidSamples += 1;
-    const delta: Quat = normalizeQuat(raw);
+    const worldDelta: Quat = normalizeQuat(raw);
+    // Express the world-aligned delta in the parent's rest frame: P^-1 * delta * P.
+    const delta: Quat = parentRest && parentRestInverse ? normalizeQuat(multiplyQuat(multiplyQuat(parentRestInverse, worldDelta), parentRest)) : worldDelta;
     const retargeted: Quat = targetRest ? multiplyQuat(delta, targetRest) : delta;
     const continuous: Quat = previous ? ensureShortestQuat(previous, retargeted) : retargeted;
     output.push(...continuous);

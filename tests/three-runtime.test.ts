@@ -34,6 +34,7 @@ import {
 } from "./test-helpers.js";
 
 export async function runThreeRuntimeTests(): Promise<void> {
+  runRawRigParentRestConjugationTest();
   const headBone = new Object3D();
   headBone.name = "normalizedHead";
   const threeClip = createThreeAnimationClip(nodClip, {
@@ -998,4 +999,48 @@ export async function runThreeRuntimeTests(): Promise<void> {
     calculateThreeRuntimeInfluence([diagnosticOverlay, diagnosticDebug], { includeDebugAsOverlay: false }),
     { base: 0, overlay: 0.4, debug: 0.65 }
   );
+}
+
+/**
+ * A raw (non-normalized) rig whose parent rests with a non-identity world rotation must reach
+ * the same child WORLD rotation as a VRM-normalized rig: world = delta * restWorld.
+ */
+function runRawRigParentRestConjugationTest(): void {
+  const parentRestWorld = quatFromAxisAngle([1 / Math.sqrt(3), 1 / Math.sqrt(3), 1 / Math.sqrt(3)], (2 * Math.PI) / 3);
+  const childRestLocal = quatFromAxisAngle([0, 1, 0], 0.2);
+  const delta = quatFromAxisAngle([0, 0, 1], -1.1);
+  const parent = new Object3D();
+  parent.quaternion.fromArray(parentRestWorld);
+  const child = new Object3D();
+  parent.add(child);
+  const clip = createThreeAnimationClip(
+    {
+      id: "raw-rig-parent-rest",
+      duration: 1,
+      tracks: [
+        { humanBone: "hips", property: "translation", times: toFloat32Array([0, 1]), values: toFloat32Array([0, 0, 0, 0.1, 0.2, 0.3]) },
+        {
+          humanBone: "leftUpperArm",
+          property: "quaternion",
+          rotationSpace: "normalized-humanoid-delta",
+          times: toFloat32Array([0, 1]),
+          values: toFloat32Array([...delta, ...delta])
+        }
+      ]
+    },
+    {
+      resolveBone: (humanBone) => (humanBone === "leftUpperArm" || humanBone === "hips" ? child : null),
+      targetRestQuaternion: () => childRestLocal,
+      targetParentRestWorldQuaternion: () => parentRestWorld
+    }
+  );
+  const rotationTrack = clip.tracks.find((track) => track.name.endsWith(".quaternion"))!;
+  child.quaternion.fromArray(Array.from(rotationTrack.values.slice(4, 8)));
+  const actualWorld = child.getWorldQuaternion(new Quaternion());
+  const expectedWorld = new Quaternion().fromArray(multiplyQuat(delta, multiplyQuat(parentRestWorld, childRestLocal)));
+  assert.ok(actualWorld.angleTo(expectedWorld) < 1e-5, "raw-rig retarget must match the normalized child world rotation");
+  const positionTrack = clip.tracks.find((track) => track.name.endsWith(".position"))!;
+  const local = new Vector3().fromArray(Array.from(positionTrack.values.slice(3, 6)));
+  const world = local.applyQuaternion(new Quaternion().fromArray(parentRestWorld));
+  assert.ok(world.distanceTo(new Vector3(0.1, 0.2, 0.3)) < 1e-5, "raw-rig root translation must be expressed in the parent rest frame");
 }
