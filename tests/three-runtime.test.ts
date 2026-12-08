@@ -793,6 +793,66 @@ export async function runThreeRuntimeTests(): Promise<void> {
     assert.equal(names.includes(parityPositionTrack), accepted, `${label}: runtime keeps hips translation iff validated`);
   }
 
+  // Overlays leave the pelvis to the base lane, like the legs: an overlay pelvis over base legs swings planted feet.
+  const overlayRoot = new Object3D();
+  const overlayHips = new Object3D();
+  const overlaySpine = new Object3D();
+  overlayHips.name = "hips";
+  overlaySpine.name = "spine";
+  overlayRoot.add(overlayHips);
+  overlayHips.add(overlaySpine);
+  const overlaySourceClip: AnimationClip = {
+    ...paritySourceClip,
+    loop: false,
+    tracks: [
+      ...paritySourceClip.tracks,
+      {
+        humanBone: "spine",
+        property: "rotation",
+        times: toFloat32Array([0, 1]),
+        values: toFloat32Array([...quatFromAxisAngle([0, 1, 0], 0), ...quatFromAxisAngle([0, 1, 0], 0.3)])
+      }
+    ]
+  };
+  const overlayBones = (humanBone: string) => (humanBone === "hips" ? overlayHips : humanBone === "spine" ? overlaySpine : null);
+  const residualOverlayClip = createThreeAnimationClip(overlaySourceClip, { resolveBone: overlayBones });
+  const [residualOverlay] = createThreeRuntimeClipsForEntry(
+    {
+      id: "residual-overlay",
+      label: "Residual Overlay",
+      url: "/residual-overlay.waifuanim.bin",
+      format: WAIFU_ANIMATION_BINARY_FORMAT,
+      loop: false,
+      source: { rootMotion: residualBase }
+    },
+    new AnimationMixer(overlayRoot),
+    residualOverlayClip
+  );
+  assert.equal(residualOverlay?.lane, "overlay");
+  assert.deepEqual(
+    residualOverlayClip.tracks.map((track) => track.name),
+    [`${overlaySpine.uuid}.quaternion`],
+    "an upper-body overlay keeps its spine but leaves the residual pelvis carrier (both channels) to the base lane"
+  );
+  const verticalOverlayClip = createThreeAnimationClip(overlaySourceClip, { resolveBone: overlayBones });
+  createThreeRuntimeClipsForEntry(
+    {
+      id: "vertical-overlay",
+      label: "Vertical Overlay",
+      url: "/vertical-overlay.waifuanim.bin",
+      format: WAIFU_ANIMATION_BINARY_FORMAT,
+      loop: false,
+      source: { rootMotion: verticalBase }
+    } as AnimationManifestEntry,
+    new AnimationMixer(overlayRoot),
+    verticalOverlayClip
+  );
+  assert.equal(
+    verticalOverlayClip.tracks.length,
+    3,
+    "a vertical-transition overlay owns the whole body, pelvis included (its legs travel with it)"
+  );
+
   const namedRootCarrierRuntimeRoot = new Object3D();
   const rootTranslationBone = new Object3D();
   rootTranslationBone.name = "root";

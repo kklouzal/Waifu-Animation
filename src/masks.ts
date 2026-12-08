@@ -122,8 +122,13 @@ export const BASE_PROCEDURAL_SOURCE_TRACK_POLICY: SourceTrackMaskPolicy = {
   exclude: AUTHORED_BASE_SOURCE_TRACK_EXCLUDE_RULES
 };
 
+/**
+ * Overlays (gestures, fidgets) layer the upper body over the base pose. The pelvis carrier is excluded with the legs:
+ * it is the legs' parent, so an overlay pelvis over base legs would swing and slide the planted feet (a stance change
+ * with no legs to carry it). The base lane keeps the pelvis; the overlay's spine still turns the torso over it.
+ */
 export const OVERLAY_UPPER_BODY_TRACK_POLICY: TrackMaskPolicy = {
-  exclude: [/(upperLeg|lowerLeg|foot|toes)/i, FINGER_TRACK_RULE]
+  exclude: [/(upperLeg|lowerLeg|foot|toes)/i, ROOT_CARRIER_POSITION_RULE, ROOT_CARRIER_ROTATION_RULE, FINGER_TRACK_RULE]
 };
 
 export const LOCOMOTION_BASE_SOURCE_TRACK_POLICY: SourceTrackMaskPolicy = {
