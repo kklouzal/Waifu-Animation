@@ -843,7 +843,7 @@ export async function runThreeRuntimeTests(): Promise<void> {
       format: WAIFU_ANIMATION_BINARY_FORMAT,
       loop: false,
       source: { rootMotion: verticalBase }
-    } as AnimationManifestEntry,
+    },
     new AnimationMixer(overlayRoot),
     verticalOverlayClip
   );
