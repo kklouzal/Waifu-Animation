@@ -28,6 +28,9 @@ import {
   type RootMotionReconcilerSnapshot,
   type RootMotionWorldAdapter
 } from "./root-motion-authority.js";
+import { isNonEmptyString, isReadonlyArray, isRecord } from "./value-guards.js";
+import { wrapYaw } from "./numeric-helpers.js";
+import { cloneControllerInput } from "./character-shared.js";
 
 export const WORLD_COORDINATOR_SCHEMA_VERSION = 1;
 
@@ -780,26 +783,6 @@ function reservationKey(kind: WorldCoordinatorReservationKind, key: NavigationRe
   return `${kind}:${key}`;
 }
 
-function cloneControllerInput(input: CharacterControllerInput): CharacterControllerInput {
-  const cloned: CharacterControllerInput = {};
-  if (input.movement !== undefined) {
-    const movement = input.movement;
-    cloned.movement = {};
-    if (movement.planarDirection !== undefined) cloned.movement.planarDirection = cloneVec3(movement.planarDirection);
-    if (movement.magnitude !== undefined) cloned.movement.magnitude = movement.magnitude;
-    if (movement.gait !== undefined) cloned.movement.gait = movement.gait;
-    if (movement.facing !== undefined) {
-      cloned.movement.facing = { ...movement.facing };
-      if (movement.facing.direction !== undefined)
-        cloned.movement.facing.direction = cloneVec3(movement.facing.direction);
-    }
-  }
-  if (input.posture !== undefined) cloned.posture = { ...input.posture };
-  if (input.jump !== undefined) cloned.jump = { ...input.jump };
-  if (input.action !== undefined) cloned.action = { ...input.action };
-  return cloned;
-}
-
 function sanitizeDeltaSeconds(
   value: number,
   config: WorldCoordinatorResolvedConfig,
@@ -847,13 +830,6 @@ function nextRandomState(state: number): number {
   return (Math.imul(1664525, state >>> 0) + 1013904223) >>> 0;
 }
 
-function wrapYaw(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  let yaw = ((((value + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
-  if (Object.is(yaw, -0)) yaw = 0;
-  return yaw;
-}
-
 function createIssue(
   type: WorldCoordinatorIssueType,
   actorId: NavigationActorId | undefined,
@@ -879,16 +855,4 @@ function optionalFinitePositive(value: number | undefined, fallback: number): nu
 
 function isReservationKind(value: unknown): value is WorldCoordinatorReservationKind {
   return value === "destination" || value === "resource" || value === "path-blocker" || value === "custom";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isReadonlyArray(value: unknown): value is readonly unknown[] {
-  return Array.isArray(value);
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
 }

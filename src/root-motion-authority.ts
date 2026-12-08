@@ -19,6 +19,8 @@ import {
   subVec3
 } from "./math.js";
 import type { RuntimeRootMotionLayerDelta, RuntimeUpdateResult } from "./runtime.js";
+import { isNonEmptyString, isReadonlyArray, isRecord } from "./value-guards.js";
+import { finiteOr, wrapYaw } from "./numeric-helpers.js";
 
 export const ROOT_MOTION_AUTHORITY_SCHEMA_VERSION = 1;
 export const ROOT_MOTION_RECONCILER_SCHEMA_VERSION = 1;
@@ -1002,11 +1004,11 @@ function normalizeRuntimeLayers(
     output.push({
       id: layer.id,
       clipId: layer.clipId,
-      priority: finiteNumber(layer.priority, 0),
-      weight: finiteNumber(layer.weight, 0),
-      normalizedWeight: finiteNumber(layer.normalizedWeight, 0),
-      fromTime: finiteNumber(layer.fromTime, 0),
-      toTime: finiteNumber(layer.toTime, 0),
+      priority: finiteOr(layer.priority, 0),
+      weight: finiteOr(layer.weight, 0),
+      normalizedWeight: finiteOr(layer.normalizedWeight, 0),
+      fromTime: finiteOr(layer.fromTime, 0),
+      toTime: finiteOr(layer.toTime, 0),
       carrier: { jointIndex: layer.carrier.jointIndex, joint: layer.carrier.joint },
       delta: sanitizeTransformInput(layer.delta, issues, `rootMotionLayers[${index}].delta`, actorId)
     });
@@ -1056,17 +1058,17 @@ function layerMatchesBinding(
 function compareCarrierCandidates(a: CarrierCandidate, b: CarrierCandidate): number {
   const bindingPriority = b.bindingPriority - a.bindingPriority;
   if (bindingPriority !== 0) return bindingPriority;
-  const layerPriority = finiteNumber(b.layer?.priority, 0) - finiteNumber(a.layer?.priority, 0);
+  const layerPriority = finiteOr(b.layer?.priority, 0) - finiteOr(a.layer?.priority, 0);
   if (layerPriority !== 0) return layerPriority;
-  const normalizedWeight = finiteNumber(b.layer?.normalizedWeight, 0) - finiteNumber(a.layer?.normalizedWeight, 0);
+  const normalizedWeight = finiteOr(b.layer?.normalizedWeight, 0) - finiteOr(a.layer?.normalizedWeight, 0);
   if (normalizedWeight !== 0) return normalizedWeight;
-  const weight = finiteNumber(b.layer?.weight, 0) - finiteNumber(a.layer?.weight, 0);
+  const weight = finiteOr(b.layer?.weight, 0) - finiteOr(a.layer?.weight, 0);
   if (weight !== 0) return weight;
   const layerId = compareText(a.layer?.id ?? "", b.layer?.id ?? "");
   if (layerId !== 0) return layerId;
   const clipId = compareText(a.layer?.clipId ?? "", b.layer?.clipId ?? "");
   if (clipId !== 0) return clipId;
-  const jointIndex = finiteNumber(a.layer?.carrier.jointIndex, 0) - finiteNumber(b.layer?.carrier.jointIndex, 0);
+  const jointIndex = finiteOr(a.layer?.carrier.jointIndex, 0) - finiteOr(b.layer?.carrier.jointIndex, 0);
   if (jointIndex !== 0) return jointIndex;
   return a.bindingIndex - b.bindingIndex;
 }
@@ -1336,10 +1338,6 @@ function integerInRange(value: number | undefined, fallback: number, min: number
   return fallback;
 }
 
-function finiteNumber(value: number | undefined, fallback: number): number {
-  return value !== undefined && Number.isFinite(value) ? value : fallback;
-}
-
 function finitePriority(value: number | undefined): number {
   if (value === undefined) return 0;
   if (!Number.isFinite(value)) return 0;
@@ -1385,13 +1383,6 @@ function cloneMotion(value: RootMotionMotionBreakdown): RootMotionMotionBreakdow
   return { displacement: cloneVec3(value.displacement), yawDelta: value.yawDelta };
 }
 
-function wrapYaw(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  let yaw = ((((value + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
-  if (Object.is(yaw, -0)) yaw = 0;
-  return yaw;
-}
-
 function pushIssue(
   issues: RootMotionIssue[],
   type: RootMotionIssueType,
@@ -1416,16 +1407,4 @@ function pushIssue(
 
 function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isReadonlyArray(value: unknown): value is readonly unknown[] {
-  return Array.isArray(value);
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
 }

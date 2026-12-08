@@ -8,6 +8,7 @@ import {
   type PackedRuntimeAnimationKeyController
 } from "./packed-runtime.js";
 import { type SkinningJob, type SkinningNumericArray, type SkinningWeightMode } from "./skinning.js";
+import { finiteOr } from "./numeric-helpers.js";
 
 export const WA_KERNEL_ABI_MAJOR = 1;
 /** Oldest ABI v1 minor accepted by the scalar local-to-model facade. */
@@ -1191,7 +1192,7 @@ export class WasmSkinningContext {
     if (this.remapOffset !== 0) {
       const remaps = new Float32Array(this.cachedBuffer, this.remapOffset, this.paletteCount);
       for (let index = 0; index < this.paletteCount; index += 1)
-        remaps[index] = finiteNumber(options.jointRemaps?.[index], 0);
+        remaps[index] = finiteOr(options.jointRemaps?.[index], 0);
     }
     const retainedIndices = new Uint32Array(this.cachedBuffer, this.indicesOffset, indexCount);
     const sourceIndexOffset = safeNonNegativeInteger(options.jointIndexOffset, 0);
@@ -2843,10 +2844,6 @@ function safePositiveInteger(value: number | undefined, fallback: number): numbe
   return Number.isSafeInteger(value) && value! > 0 ? value! : fallback;
 }
 
-function finiteNumber(value: number | undefined, fallback: number): number {
-  return Number.isFinite(value) ? value! : fallback;
-}
-
 function validPaletteIndex(value: number | undefined, paletteLength: number): number {
   return Number.isSafeInteger(value) && value! >= 0 && value! < paletteLength ? value! : 0;
 }
@@ -2866,10 +2863,6 @@ function finiteMat4OrIdentity(value: SkinningNumericArray | undefined): Float32A
 
 function readSkeletonParent(skeleton: Skeleton, index: number): number {
   return skeleton.parents[index] ?? skeleton.joints[index]?.parentIndex ?? NO_PARENT;
-}
-
-function finiteOr(value: number | undefined, fallback: number): number {
-  return Number.isFinite(value) ? value! : fallback;
 }
 
 function resolvePackedControllerJoint(controller: PackedRuntimeAnimationKeyController, jointCount: number): number {

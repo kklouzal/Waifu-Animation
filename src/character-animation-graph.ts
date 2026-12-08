@@ -9,6 +9,7 @@ import {
   type CharacterPosturePhase
 } from "./character-controller.js";
 import { EPSILON, clamp, clamp01, euclideanModulo } from "./math.js";
+import { isNonEmptyString, isRecord } from "./value-guards.js";
 
 export const CHARACTER_ANIMATION_GRAPH_SCHEMA_VERSION = 1;
 
@@ -1479,14 +1480,6 @@ function requiredFiniteInRange(value: number, min: number, max: number, label: s
 
 function isArrayValue(value: unknown): boolean {
   return Array.isArray(value);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
 }
 
 function isBoundedNonEmptyString(value: unknown): value is string {

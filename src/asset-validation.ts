@@ -31,6 +31,7 @@ import {
 } from "./manifest-clip-helpers.js";
 import { cloneNormalizedQuat, dotQuat } from "./math.js";
 import { type Skeleton, resolveJointIndex } from "./skeleton.js";
+import { isDenseArray, isPlainRecord, ownValue } from "./value-guards.js";
 
 export type AnimationAssetValidationIssue = {
   id: string;
@@ -118,7 +119,7 @@ async function validateAnimationManifestEntryWithStructure(
   options: AnimationAssetValidationOptions,
   structuralIssues: AnimationAssetValidationIssue[]
 ): Promise<AnimationAssetValidationEntry> {
-  const validationStatus = isRecord(entry) ? readValidationStatus(entry) : undefined;
+  const validationStatus = isPlainRecord(entry) ? readValidationStatus(entry) : undefined;
   if (validationStatus === "rejected" || validationStatus === "quarantined") {
     return buildRejectedEntry(
       entry,
@@ -143,7 +144,7 @@ export function inspectAnimationAsset(
   clip: AnimationClip,
   skeleton?: Skeleton
 ): AnimationAssetValidationEntry {
-  if (!isRecord(entry)) return buildRejectedEntry(entry, inspectManifestEntryStructure(entry));
+  if (!isPlainRecord(entry)) return buildRejectedEntry(entry, inspectManifestEntryStructure(entry));
   const id = readEntryId(entry);
   const structuralIssues = inspectManifestEntryStructure(entry);
   const clipIssues = validateClip(clip, skeleton).map((issue) => toAssetIssue(id, issue));
@@ -243,7 +244,8 @@ function inspectLoopEndpointMismatches(
   if (!playbackWindow) return issues;
   for (let index = 0; index < clip.tracks.length; index += 1) {
     const track = clip.tracks[index]!;
-    if (!isRecord(track) || !(track.times instanceof Float32Array) || !(track.values instanceof Float32Array)) continue;
+    if (!isPlainRecord(track) || !(track.times instanceof Float32Array) || !(track.values instanceof Float32Array))
+      continue;
     if (track.times.length < 2) continue;
     const property = normalizedTrackProperty(track.property);
     if (!property) continue;
@@ -303,7 +305,7 @@ function rotationEndpointDelta(first: ArrayLike<number>, last: ArrayLike<number>
 function jointCoverage(clip: AnimationClip, skeleton?: Skeleton): string[] {
   const joints = new Set<string>();
   for (const track of clip.tracks) {
-    if (!isRecord(track)) continue;
+    if (!isPlainRecord(track)) continue;
     const name = track.humanBone ?? track.joint;
     if (!name) continue;
     if (!skeleton) {
@@ -386,7 +388,7 @@ function inspectManifestStructure(manifest: AnimationManifest): Map<number, Anim
   for (let index = 0; index < clips.length; index += 1) {
     const entry = clips[index]!;
     const entryIssues = inspectManifestEntryStructure(entry);
-    const id = isRecord(entry) ? readOwnString(entry, "id") : null;
+    const id = isPlainRecord(entry) ? readOwnString(entry, "id") : null;
     if (id && duplicateIds.has(id)) {
       entryIssues.push({ id, severity: "error", message: `duplicate clip id ${id}` });
     }
@@ -396,7 +398,8 @@ function inspectManifestStructure(manifest: AnimationManifest): Map<number, Anim
 }
 
 function inspectManifestEntryStructure(entry: AnimationManifestEntry): AnimationAssetValidationIssue[] {
-  if (!isRecord(entry)) return [{ id: "<unknown>", severity: "error", message: "manifest entry must be an object" }];
+  if (!isPlainRecord(entry))
+    return [{ id: "<unknown>", severity: "error", message: "manifest entry must be an object" }];
   const id = readEntryId(entry);
   const issues: AnimationAssetValidationIssue[] = [];
   if (!readOwnString(entry, "id")) issues.push({ id, severity: "error", message: "manifest entry is missing id" });
@@ -454,18 +457,18 @@ function buildRejectedEntry(
   issues: AnimationAssetValidationIssue[],
   status: Exclude<AssetValidationStatus, "accepted"> = "rejected"
 ): AnimationAssetValidationEntry {
-  const safeEntry = isRecord(entry) ? entry : {};
-  const metadataEntry = isRecord(entry) ? entry : manifestEntry("<unknown>", "", "");
+  const safeEntry = isPlainRecord(entry) ? entry : {};
+  const metadataEntry = isPlainRecord(entry) ? entry : manifestEntry("<unknown>", "", "");
   return {
-    id: isRecord(safeEntry) ? readEntryId(safeEntry as AnimationManifestEntry) : "<unknown>",
-    label: isRecord(safeEntry) ? (readOwnString(safeEntry, "label") ?? "") : "",
-    url: isRecord(safeEntry) ? (readOwnString(safeEntry, "url") ?? "") : "",
+    id: isPlainRecord(safeEntry) ? readEntryId(safeEntry as AnimationManifestEntry) : "<unknown>",
+    label: isPlainRecord(safeEntry) ? (readOwnString(safeEntry, "label") ?? "") : "",
+    url: isPlainRecord(safeEntry) ? (readOwnString(safeEntry, "url") ?? "") : "",
     accepted: false,
     status,
     duration: 0,
-    loop: isRecord(safeEntry) && ownValue(safeEntry, "loop") === true,
+    loop: isPlainRecord(safeEntry) && ownValue(safeEntry, "loop") === true,
     ...assetReportMetadata(metadataEntry),
-    compatibleStates: isRecord(safeEntry) ? readStringArray(ownValue(safeEntry, "states")) : [],
+    compatibleStates: isPlainRecord(safeEntry) ? readStringArray(ownValue(safeEntry, "states")) : [],
     jointCoverage: [],
     trackCount: 0,
     issues
@@ -526,7 +529,7 @@ function assetReportMetadata(
 > {
   const carrierSummary = clip ? rootCarrierTranslationSummary(entry, clip) : { total: 0, moving: 0 };
   const source = ownValue(entry, "source");
-  const sourceRecord = isRecord(source) ? source : undefined;
+  const sourceRecord = isPlainRecord(source) ? source : undefined;
   return {
     category:
       readString(sourceRecord ? ownValue(sourceRecord, "category") : undefined) ?? classifyCategory(entry, clip),
@@ -577,7 +580,7 @@ function manifestEntry(id: string, label: string, url: string): AnimationManifes
 }
 
 function readManifestAssetEntries(manifest: AnimationManifest): AnimationManifestEntry[] | null {
-  if (!isRecord(manifest)) return null;
+  if (!isPlainRecord(manifest)) return null;
   const clips = ownValue(manifest, "clips");
   return Array.isArray(clips) && clips.length <= MAX_MANIFEST_CLIPS_PER_MANIFEST && isDenseArray(clips)
     ? (clips as AnimationManifestEntry[])
@@ -585,7 +588,7 @@ function readManifestAssetEntries(manifest: AnimationManifest): AnimationManifes
 }
 
 function isInspectableAnimationClip(value: unknown): value is AnimationClip {
-  if (!isRecord(value)) return false;
+  if (!isPlainRecord(value)) return false;
   const clip = value as Partial<AnimationClip>;
   return (
     typeof clip.id === "string" &&
@@ -598,7 +601,7 @@ function isInspectableAnimationClip(value: unknown): value is AnimationClip {
 }
 
 function isInspectableManifestEntry(value: unknown): value is AnimationManifestEntry {
-  if (!isRecord(value)) return false;
+  if (!isPlainRecord(value)) return false;
   const id = ownValue(value, "id");
   const label = ownValue(value, "label");
   const url = ownValue(value, "url");
@@ -612,31 +615,23 @@ function isInspectableManifestEntry(value: unknown): value is AnimationManifestE
 const MAX_MANIFEST_STRING_LENGTH = 4_096;
 const MAX_MANIFEST_STRING_ARRAY_LENGTH = 1_024;
 
-function hasOwn(value: object, field: string): boolean {
-  return Object.prototype.hasOwnProperty.call(value, field);
-}
-
-function ownValue(value: object, field: string): unknown {
-  return hasOwn(value, field) ? (value as Record<string, unknown>)[field] : undefined;
-}
-
 function readOwnString(value: object, field: string): string | null {
   return readString(ownValue(value, field));
 }
 
 function readValidationStatus(entry: AnimationManifestEntry): unknown {
   const validation = ownValue(entry, "validation");
-  return isRecord(validation) ? ownValue(validation, "status") : undefined;
+  return isPlainRecord(validation) ? ownValue(validation, "status") : undefined;
 }
 
 function readValidationReason(entry: AnimationManifestEntry): string | null {
   const validation = ownValue(entry, "validation");
-  return isRecord(validation) ? readString(ownValue(validation, "reason")) : null;
+  return isPlainRecord(validation) ? readString(ownValue(validation, "reason")) : null;
 }
 
 function readValidationIssues(entry: AnimationManifestEntry): string[] {
   const validation = ownValue(entry, "validation");
-  if (!isRecord(validation)) return [];
+  if (!isPlainRecord(validation)) return [];
   const issues = ownValue(validation, "issues");
   return readStringArray(issues);
 }
@@ -649,20 +644,4 @@ function formatUnknownValue(value: unknown): string {
   if (value === undefined) return "undefined";
   if (Array.isArray(value)) return `[array length ${value.length}]`;
   return Object.prototype.toString.call(value);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value) &&
-    Object.prototype.toString.call(value) === "[object Object]"
-  );
-}
-
-function isDenseArray(value: readonly unknown[]): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    if (!Object.prototype.hasOwnProperty.call(value, index)) return false;
-  }
-  return true;
 }

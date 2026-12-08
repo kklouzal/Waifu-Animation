@@ -49,6 +49,7 @@
     "dist/three*.{d.ts,js}",
     "dist/tracks.{d.ts,js}",
     "dist/validation.{d.ts,js}",
+    "dist/value-guards.{d.ts,js}",
     "dist/wasm-kernel.{d.ts,js}",
     "dist/world-coordinator.{d.ts,js}",
     "dist/wasm-kernel/*.wasm",

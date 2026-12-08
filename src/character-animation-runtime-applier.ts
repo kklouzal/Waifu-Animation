@@ -18,6 +18,8 @@ import {
   type LayerBlendMode
 } from "./runtime.js";
 import type { Skeleton } from "./skeleton.js";
+import { isRecord } from "./value-guards.js";
+import { readBoundedId, readSafeSequence } from "./character-shared.js";
 
 export const CHARACTER_ANIMATION_RUNTIME_APPLIER_SCHEMA_VERSION = 1;
 
@@ -250,7 +252,6 @@ type RetireReason = CharacterAnimationRuntimeRetiredLayer["reason"];
 
 const DEFAULT_NAMESPACE = "character-animation";
 const MAX_NAMESPACE_LENGTH = 80;
-const MAX_ID_LENGTH = 160;
 const MAX_RUNTIME_LAYER_ID_LENGTH = 512;
 const DEFAULT_MAX_RECORDS_PER_APPLY = 512;
 const MAX_RECORDS_PER_APPLY = 4096;
@@ -1907,14 +1908,6 @@ function freezeOptionalActionIdentity(
   return Object.freeze(layer);
 }
 
-function readSafeSequence(value: unknown): number {
-  return Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : 0;
-}
-
-function readBoundedId(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 && value.length <= MAX_ID_LENGTH ? value : null;
-}
-
 function isBoundedRuntimeLayerId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_RUNTIME_LAYER_ID_LENGTH;
 }
@@ -1968,10 +1961,6 @@ function compareString(a: string, b: string): number {
   if (a < b) return -1;
   if (a > b) return 1;
   return 0;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }
 
 function isReadonlyMap<T>(value: unknown): value is ReadonlyMap<string, T> {

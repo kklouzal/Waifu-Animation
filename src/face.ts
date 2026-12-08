@@ -7,6 +7,7 @@ import {
   finiteNonNegative,
   randomRange
 } from "./math.js";
+import { addFiniteNonNegativeTime } from "./numeric-helpers.js";
 
 export const VISEME_NAMES = ["aa", "ih", "ou", "ee", "oh"] as const;
 export type VisemeName = (typeof VISEME_NAMES)[number];
@@ -28,13 +29,6 @@ const EMPTY_VISEME_OPTIONS: VisemeMixerOptions = {};
 
 function visemeOptionsOrEmpty(value: VisemeMixerOptions | null | undefined): VisemeMixerOptions {
   return value && typeof value === "object" ? value : EMPTY_VISEME_OPTIONS;
-}
-
-function addFiniteNonNegativeTime(a: number, b: number): number {
-  const left = finiteNonNegative(a, 0);
-  const right = finiteNonNegative(b, 0);
-  const sum = left + right;
-  return Number.isFinite(sum) ? sum : Number.MAX_VALUE;
 }
 
 function readableVisemeSource(values: Partial<VisemeWeights> | null | undefined): Partial<VisemeWeights> {

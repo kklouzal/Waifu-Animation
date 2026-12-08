@@ -5,6 +5,8 @@ import {
   type CharacterGaitId
 } from "./character-controller.js";
 import { EPSILON, clamp, clamp01, cloneVec3, type Vec3 } from "./math.js";
+import { isNonEmptyString, isReadonlyArray, isRecord } from "./value-guards.js";
+import { cloneControllerInput } from "./character-shared.js";
 
 export const NAVIGATION_SCHEMA_VERSION = 1;
 export const PATH_FOLLOWER_SCHEMA_VERSION = 1;
@@ -1078,26 +1080,6 @@ function holdInput(): CharacterControllerInput {
   return {};
 }
 
-function cloneControllerInput(input: CharacterControllerInput): CharacterControllerInput {
-  const cloned: CharacterControllerInput = {};
-  if (input.movement !== undefined) {
-    const movement = input.movement;
-    cloned.movement = {};
-    if (movement.planarDirection !== undefined) cloned.movement.planarDirection = cloneVec3(movement.planarDirection);
-    if (movement.magnitude !== undefined) cloned.movement.magnitude = movement.magnitude;
-    if (movement.gait !== undefined) cloned.movement.gait = movement.gait;
-    if (movement.facing !== undefined) {
-      cloned.movement.facing = { ...movement.facing };
-      if (movement.facing.direction !== undefined)
-        cloned.movement.facing.direction = cloneVec3(movement.facing.direction);
-    }
-  }
-  if (input.posture !== undefined) cloned.posture = { ...input.posture };
-  if (input.jump !== undefined) cloned.jump = { ...input.jump };
-  if (input.action !== undefined) cloned.action = { ...input.action };
-  return cloned;
-}
-
 function readRadius(
   value: unknown,
   fallback: number,
@@ -1318,20 +1300,8 @@ function isPathFollowerStatus(value: unknown): value is PathFollowerStatus {
   );
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
 function isTuple(value: unknown, length: number): value is readonly unknown[] {
   return isReadonlyArray(value) && value.length === length;
-}
-
-function isReadonlyArray(value: unknown): value is readonly unknown[] {
-  return Array.isArray(value);
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
 }
 
 function isNonNegativeInteger(value: unknown): value is number {

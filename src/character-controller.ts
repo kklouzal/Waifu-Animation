@@ -11,6 +11,8 @@ import {
   scaleVec3,
   subVec3
 } from "./math.js";
+import { isNonEmptyString, isRecord } from "./value-guards.js";
+import { wrapYaw } from "./numeric-helpers.js";
 
 export const CHARACTER_CONTROLLER_SCHEMA_VERSION = 2;
 
@@ -2555,14 +2557,6 @@ function isArrayLikeNumber(value: unknown, minLength: number): value is ArrayLik
   return typeof length === "number" && length >= minLength;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
-}
-
 function isLocomotionPhase(value: unknown): value is CharacterLocomotionPhase {
   return value === "grounded" || value === "rising" || value === "falling" || value === "landing";
 }
@@ -2636,13 +2630,6 @@ function rotateYawTowards(current: number, target: number, maxDelta: number): nu
 
 function shortestYawDelta(from: number, to: number): number {
   return wrapYaw(to - from);
-}
-
-function wrapYaw(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  let yaw = ((((value + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
-  if (Object.is(yaw, -0)) yaw = 0;
-  return yaw;
 }
 
 function slopeAngleFromNormal(normal: Vec3): number {

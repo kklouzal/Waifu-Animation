@@ -1,5 +1,6 @@
 import { sampleTrack } from "./clip-sampling.js";
 import { type AnimationClip, type AnimationTrack, normalizedTrackProperty } from "./clip.js";
+import { isPlainRecord, ownValue } from "./value-guards.js";
 
 type ManifestPlaybackSource = {
   playback?: {
@@ -22,13 +23,13 @@ const STRIPPED_ROOT_CARRIER_YAW_TOLERANCE = 1e-4;
 const MAX_MANIFEST_ID_LENGTH = 4_096;
 
 export function isRootCarrierTranslationTrack(track: AnimationTrack): boolean {
-  if (!isRecord(track)) return false;
+  if (!isPlainRecord(track)) return false;
   const property = typeof track.property === "string" ? normalizedTrackProperty(track.property) : null;
   return property === "translation" && (track.humanBone === "hips" || isRootCarrierJointName(track.joint));
 }
 
 export function isRootCarrierRotationTrack(track: AnimationTrack): boolean {
-  if (!isRecord(track)) return false;
+  if (!isPlainRecord(track)) return false;
   const property = typeof track.property === "string" ? normalizedTrackProperty(track.property) : null;
   return property === "rotation" && (track.humanBone === "hips" || isRootCarrierJointName(track.joint));
 }
@@ -100,10 +101,10 @@ export function resolveManifestPlaybackWindow(
   entry: ManifestPlaybackSource,
   clip: Pick<AnimationClip, "duration">
 ): ManifestPlaybackWindow | null {
-  const playbackValue = isRecord(entry) ? ownValue(entry, "playback") : undefined;
-  const playback = isRecord(playbackValue) ? playbackValue : undefined;
+  const playbackValue = isPlainRecord(entry) ? ownValue(entry, "playback") : undefined;
+  const playback = isPlainRecord(playbackValue) ? playbackValue : undefined;
   if (playbackValue !== undefined && !playback) return null;
-  const durationValue = isRecord(clip) ? ownValue(clip, "duration") : undefined;
+  const durationValue = isPlainRecord(clip) ? ownValue(clip, "duration") : undefined;
   const duration = typeof durationValue === "number" ? durationValue : Number.NaN;
   const startValue = playback ? ownValue(playback, "start") : undefined;
   const endValue = playback ? ownValue(playback, "end") : undefined;
@@ -129,7 +130,7 @@ export function duplicatedManifestIds(entries: readonly ManifestIdSource[]): Set
   const seen = new Set<string>();
   const duplicates = new Set<string>();
   for (const entry of entries) {
-    if (!isRecord(entry)) continue;
+    if (!isPlainRecord(entry)) continue;
     const id = ownValue(entry, "id");
     if (!isNonEmptyString(id)) continue;
     if (seen.has(id)) duplicates.add(id);
@@ -138,23 +139,12 @@ export function duplicatedManifestIds(entries: readonly ManifestIdSource[]): Set
   return duplicates;
 }
 
-function hasOwn(value: object, field: string): boolean {
-  return Object.prototype.hasOwnProperty.call(value, field);
-}
-
-function ownValue(value: object, field: string): unknown {
-  return hasOwn(value, field) ? (value as Record<string, unknown>)[field] : undefined;
-}
-
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= MAX_MANIFEST_ID_LENGTH;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value) &&
-    Object.prototype.toString.call(value) === "[object Object]"
-  );
+export type RootMotionPolicy = "none" | "preserved" | "stripped-to-in-place";
+
+export function isRootMotionPolicy(value: unknown): value is RootMotionPolicy {
+  return value === "none" || value === "preserved" || value === "stripped-to-in-place";
 }

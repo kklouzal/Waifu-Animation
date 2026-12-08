@@ -1,4 +1,12 @@
-import { type AimIkResult, type TwoBoneIkCorrectionResult, solveAimIk, solveTwoBoneIkCorrections } from "./ik-core.js";
+import {
+  type AimIkResult,
+  type TwoBoneIkCorrectionResult,
+  finiteLength,
+  finiteVec3,
+  solveAimIk,
+  solveTwoBoneIkCorrections,
+  transformLinearVector
+} from "./ik-core.js";
 import {
   type Mat4,
   type Vec3,
@@ -12,7 +20,7 @@ import {
   scaleVec3,
   subVec3
 } from "./math.js";
-import { finiteMat4Value, mat4Translation as matrixTranslation } from "./numeric-helpers.js";
+import { mat4Translation as matrixTranslation } from "./numeric-helpers.js";
 import {
   type HumanoidBoneName,
   type Skeleton,
@@ -1510,30 +1518,4 @@ function stepInfluence(current: number, target: number, deltaSeconds: number, bl
 function clampRange(value: number, min: number, max: number): number {
   const finite = Number.isFinite(value) ? value : 0;
   return Math.min(max, Math.max(min, finite));
-}
-
-function transformLinearVector(matrix: Mat4, vector: Vec3): Vec3 {
-  const x = vector[0],
-    y = vector[1],
-    z = vector[2];
-  return [
-    finiteMat4Value(matrix, 0, 1) * x + finiteMat4Value(matrix, 4, 0) * y + finiteMat4Value(matrix, 8, 0) * z,
-    finiteMat4Value(matrix, 1, 0) * x + finiteMat4Value(matrix, 5, 1) * y + finiteMat4Value(matrix, 9, 0) * z,
-    finiteMat4Value(matrix, 2, 0) * x + finiteMat4Value(matrix, 6, 0) * y + finiteMat4Value(matrix, 10, 1) * z
-  ];
-}
-
-function finiteVec3(value: Vec3 | undefined, fallback: Vec3): Vec3 {
-  if (!value) return fallback;
-  if (value.every(Number.isFinite)) return value;
-  return [
-    Number.isFinite(value[0]) ? value[0] : fallback[0],
-    Number.isFinite(value[1]) ? value[1] : fallback[1],
-    Number.isFinite(value[2]) ? value[2] : fallback[2]
-  ];
-}
-
-function finiteLength(value: Vec3, fallback: number): number {
-  const length = lengthVec3(value);
-  return Number.isFinite(length) ? length : fallback;
 }

@@ -6,10 +6,14 @@ import {
   duplicatedManifestIds,
   isRootCarrierRotationTrack,
   isRootCarrierTranslationTrack,
+  isRootMotionPolicy,
   resolveManifestPlaybackWindow,
+  type RootMotionPolicy,
   rootCarrierRotationTrackHasYawMotion,
   rootCarrierTranslationTrackHasMotion
 } from "./manifest-clip-helpers.js";
+
+export type { RootMotionPolicy };
 import {
   type HumanoidBoneName,
   type HumanoidBoneNameLike,
@@ -18,6 +22,7 @@ import {
   resolveHumanoidIndex,
   resolveJointIndex
 } from "./skeleton.js";
+import { hasOwn, isDenseArray, isPlainRecord, ownValue } from "./value-guards.js";
 
 export type AssetValidationStatus = "accepted" | "rejected" | "quarantined";
 export type AnimationManifestFormat = typeof WAIFU_ANIMATION_BINARY_FORMAT | (string & {});
@@ -63,7 +68,6 @@ export type ClipAssetInspection = {
   issues: ClipValidationIssue[];
 };
 
-export type RootMotionPolicy = "none" | "preserved" | "stripped-to-in-place";
 export type RootMotionProvenance =
   | "unknown"
   | "not-authored"
@@ -151,7 +155,7 @@ export type ManifestLoaderOptions = {
 
 export function validateManifestTopLevel(manifest: AnimationManifest): string[] {
   const issues: string[] = [];
-  if (!isRecord(manifest)) return ["manifest must be an object"];
+  if (!isPlainRecord(manifest)) return ["manifest must be an object"];
   const version = ownValue(manifest, "version");
   if (!Number.isInteger(version) || (version as number) < 1) issues.push("manifest version must be a positive integer");
   const manifestIncludes = ownValue(manifest, "includes");
@@ -166,7 +170,7 @@ export function validateManifestTopLevel(manifest: AnimationManifest): string[] 
     }
   }
   const manifestSource = ownValue(manifest, "source");
-  if (manifestSource !== undefined && !isRecord(manifestSource)) issues.push("manifest source must be an object");
+  if (manifestSource !== undefined && !isPlainRecord(manifestSource)) issues.push("manifest source must be an object");
   const clipsIssue = manifestClipsTableIssue(ownValue(manifest, "clips"));
   if (clipsIssue) issues.push(clipsIssue);
   return issues;
@@ -175,7 +179,7 @@ export function validateManifestTopLevel(manifest: AnimationManifest): string[] 
 export function validateManifest(manifest: AnimationManifest): string[] {
   const issues = validateManifestTopLevel(manifest);
   const ids = new Set<string>();
-  if (!isRecord(manifest)) return issues;
+  if (!isPlainRecord(manifest)) return issues;
   const clips = readManifestClips(manifest);
   if (!clips) return issues;
   for (let index = 0; index < clips.length; index += 1) {
@@ -259,7 +263,7 @@ export async function loadManifest(
 
 export function inspectClipAsset(entry: AnimationManifestEntry, clip: AnimationClip): ClipAssetInspection {
   const issues = validateClip(clip);
-  const clipRecord = isRecord(clip) ? clip : {};
+  const clipRecord = isPlainRecord(clip) ? clip : {};
   const clipTracksValue = ownValue(clipRecord, "tracks");
   const clipTracks = Array.isArray(clipTracksValue) ? (clipTracksValue as AnimationClip["tracks"]) : [];
   const clipDurationValue = ownValue(clipRecord, "duration");
@@ -358,8 +362,8 @@ export function inspectClipAsset(entry: AnimationManifestEntry, clip: AnimationC
   }
   const playback = ownValue(entry, "playback");
   if (playback !== undefined) {
-    const start = isRecord(playback) ? (ownValue(playback, "start") ?? 0) : 0;
-    const end = isRecord(playback) ? (ownValue(playback, "end") ?? clipDuration) : clipDuration;
+    const start = isPlainRecord(playback) ? (ownValue(playback, "start") ?? 0) : 0;
+    const end = isPlainRecord(playback) ? (ownValue(playback, "end") ?? clipDuration) : clipDuration;
     if (!playbackWindow) {
       issues.push({ message: `invalid playback window ${formatUnknownValue(start)}..${formatUnknownValue(end)}` });
     }
@@ -397,7 +401,7 @@ export function manifestValidationStatusIssue(entry: AnimationManifestEntry): st
 export function manifestRootMotionPolicyIssue(entry: AnimationManifestEntry): string | null {
   const sourceValue = ownValue(entry, "source");
   const entrySource = sourceValue === undefined ? {} : sourceValue;
-  if (!isRecord(entrySource)) return null;
+  if (!isPlainRecord(entrySource)) return null;
   const sourceRootMotion = ownValue(entrySource, "rootMotion");
   let declaredPolicy: RootMotionPolicy | null = null;
   if (sourceRootMotion !== undefined) {
@@ -405,7 +409,7 @@ export function manifestRootMotionPolicyIssue(entry: AnimationManifestEntry): st
       if (!isRootMotionPolicy(sourceRootMotion))
         return `has invalid source.rootMotion policy ${formatUnknownValue(sourceRootMotion)}`;
       declaredPolicy = sourceRootMotion;
-    } else if (isRecord(sourceRootMotion) && hasOwn(sourceRootMotion, "policy")) {
+    } else if (isPlainRecord(sourceRootMotion) && hasOwn(sourceRootMotion, "policy")) {
       const policy = ownValue(sourceRootMotion, "policy");
       const provenance = ownValue(sourceRootMotion, "provenance");
       const translationPolicy = ownValue(sourceRootMotion, "translationPolicy");
@@ -436,7 +440,7 @@ export function manifestRootMotionPolicyIssue(entry: AnimationManifestEntry): st
 export function manifestRequiredCoverageIssue(entry: AnimationManifestEntry): string | null {
   const sourceValue = ownValue(entry, "source");
   const source = sourceValue === undefined ? {} : sourceValue;
-  if (!isRecord(source)) return null;
+  if (!isPlainRecord(source)) return null;
   const requiredHumanBones = ownValue(source, "requiredHumanBones");
   if (requiredHumanBones !== undefined) {
     const bones = requiredHumanBones;
@@ -489,7 +493,7 @@ function rootMotionCarrierIssue(value: unknown): string | null {
   if (candidate && issues.length === 0) return null;
   if (typeof value === "number") return formatUnknownValue(value);
   if (typeof value === "string") return "metadata";
-  if (!isRecord(value)) return formatUnknownValue(value);
+  if (!isPlainRecord(value)) return formatUnknownValue(value);
   const invalidHintPrefix = "invalid root-motion carrier hint ";
   const invalidIssue = issues.find((issue) => issue.code === "invalid" && issue.message.startsWith(invalidHintPrefix));
   const invalidValue = invalidIssue?.message.slice(invalidHintPrefix.length);
@@ -518,7 +522,7 @@ export function manifestEntryMetadataIssue(entry: AnimationManifestEntry): strin
   if (urlIssue) return urlIssue;
   const playback = ownValue(entry, "playback");
   if (playback !== undefined) {
-    if (!isRecord(playback)) return "has invalid playback metadata";
+    if (!isPlainRecord(playback)) return "has invalid playback metadata";
     const start = ownValue(playback, "start");
     const end = ownValue(playback, "end");
     if (start !== undefined && !Number.isFinite(start)) return "has invalid playback.start metadata";
@@ -543,10 +547,10 @@ export function manifestEntryMetadataIssue(entry: AnimationManifestEntry): strin
   const gesturesIssue = optionalStringArrayIssue(ownValue(entry, "gestures"), "gestures");
   if (gesturesIssue) return gesturesIssue;
   const source = ownValue(entry, "source");
-  if (source !== undefined && !isRecord(source)) return "has invalid source metadata";
+  if (source !== undefined && !isPlainRecord(source)) return "has invalid source metadata";
   const validation = ownValue(entry, "validation");
   if (validation !== undefined) {
-    if (!isRecord(validation)) return "has invalid validation metadata";
+    if (!isPlainRecord(validation)) return "has invalid validation metadata";
     const reasonIssue = optionalNonEmptyStringIssue(ownValue(validation, "reason"), "validation.reason");
     if (reasonIssue) {
       return "has invalid validation.reason metadata";
@@ -563,7 +567,7 @@ export function manifestEntryMetadataIssue(entry: AnimationManifestEntry): strin
 export function readRequiredAnimationCoverage(entry: AnimationManifestEntry): RequiredAnimationCoverage {
   if (manifestRequiredCoverageIssue(entry)) return { requiredHumanBones: [], requiredJoints: [] };
   const sourceValue = ownValue(entry, "source");
-  const source = isRecord(sourceValue) ? sourceValue : {};
+  const source = isPlainRecord(sourceValue) ? sourceValue : {};
   const requiredHumanBones = ownValue(source, "requiredHumanBones");
   const requiredJoints = ownValue(source, "requiredJoints");
   return {
@@ -592,8 +596,8 @@ function exactRootMotionAxes(value: unknown, expected: readonly string[]): boole
 
 function isIntentionalResidualRootCarrier(entry: AnimationManifestEntry): boolean {
   const source = ownValue(entry, "source");
-  const rootMotion = isRecord(source) ? ownValue(source, "rootMotion") : undefined;
-  if (!isRecord(rootMotion)) return false;
+  const rootMotion = isPlainRecord(source) ? ownValue(source, "rootMotion") : undefined;
+  if (!isPlainRecord(rootMotion)) return false;
   const metadata = rootMotion;
   const verticalTransition =
     ownValue(metadata, "owner") === "director-xz" &&
@@ -614,8 +618,8 @@ function isIntentionalResidualRootCarrier(entry: AnimationManifestEntry): boolea
 }
 
 function clipRootMotionPolicyIssue(clip: AnimationClip): string | null {
-  const metadataValue = isRecord(clip) ? ownValue(clip, "metadata") : undefined;
-  const metadata = isRecord(metadataValue) ? metadataValue : undefined;
+  const metadataValue = isPlainRecord(clip) ? ownValue(clip, "metadata") : undefined;
+  const metadata = isPlainRecord(metadataValue) ? metadataValue : undefined;
   const clipPolicy = metadata ? ownValue(metadata, "rootMotionPolicy") : undefined;
   if (clipPolicy !== undefined && !isRootMotionPolicy(clipPolicy))
     return `has invalid clip rootMotionPolicy ${formatUnknownValue(clipPolicy)}`;
@@ -634,8 +638,8 @@ function clipRootMotionPolicyIssue(clip: AnimationClip): string | null {
 function clipRootMotionConflictIssue(entry: AnimationManifestEntry, clip: AnimationClip): string | null {
   const entryMetadata = readRootMotionMetadata(entry);
   if (!entryMetadata) return null;
-  const clipMetadataValue = isRecord(clip) ? ownValue(clip, "metadata") : undefined;
-  const clipMetadata = isRecord(clipMetadataValue) ? clipMetadataValue : undefined;
+  const clipMetadataValue = isPlainRecord(clip) ? ownValue(clip, "metadata") : undefined;
+  const clipMetadata = isPlainRecord(clipMetadataValue) ? clipMetadataValue : undefined;
   const clipPolicy = clipMetadata ? ownValue(clipMetadata, "rootMotionPolicy") : undefined;
   if (isRootMotionPolicy(clipPolicy) && clipPolicy !== entryMetadata.policy) {
     return `clip rootMotionPolicy ${clipPolicy} conflicts with source.rootMotion.policy ${entryMetadata.policy}`;
@@ -653,8 +657,8 @@ function clipRootMotionConflictIssue(entry: AnimationManifestEntry, clip: Animat
 }
 
 function isRootMotionNamed(entry: AnimationManifestEntry, clip: AnimationClip): boolean {
-  const clipId = isRecord(clip) ? ownValue(clip, "id") : undefined;
-  const clipName = isRecord(clip) ? ownValue(clip, "name") : undefined;
+  const clipId = isPlainRecord(clip) ? ownValue(clip, "id") : undefined;
+  const clipName = isPlainRecord(clip) ? ownValue(clip, "name") : undefined;
   return /\broot[-_ ]?motion\b/i.test(
     `${readManifestEntryId(entry) ?? ""} ${readManifestEntryLabel(entry) ?? ""} ${readManifestEntryUrl(entry) ?? ""} ${typeof clipId === "string" ? clipId : ""} ${typeof clipName === "string" ? clipName : ""}`
   );
@@ -670,14 +674,14 @@ export function readRootMotionChannelPolicy(
   channel: "translation" | "yaw"
 ): RootMotionPolicy | null {
   const sourceValue = ownValue(entry, "source");
-  if (sourceValue !== undefined && !isRecord(sourceValue)) return null;
-  const entrySource = isRecord(sourceValue) ? sourceValue : {};
+  if (sourceValue !== undefined && !isPlainRecord(sourceValue)) return null;
+  const entrySource = isPlainRecord(sourceValue) ? sourceValue : {};
   const sourceRootMotion = ownValue(entrySource, "rootMotion");
-  const sourceChannelPolicy = isRecord(sourceRootMotion)
+  const sourceChannelPolicy = isPlainRecord(sourceRootMotion)
     ? readRootMotionChannelPolicyValue(sourceRootMotion, channel)
     : null;
   if (sourceChannelPolicy) return sourceChannelPolicy;
-  const clipMetadata = clip && isRecord(clip) ? ownValue(clip, "metadata") : undefined;
+  const clipMetadata = clip && isPlainRecord(clip) ? ownValue(clip, "metadata") : undefined;
   const clipChannelPolicy = readRootMotionChannelPolicyValue(clipMetadata, channel, "rootMotion");
   if (clipChannelPolicy && sourceRootMotion === undefined && ownValue(entrySource, "rootMotionPolicy") === undefined) {
     return clipChannelPolicy;
@@ -691,15 +695,15 @@ export function readRootMotionProvenance(entry: AnimationManifestEntry, clip?: A
 
 export function readRootMotionMetadata(entry: AnimationManifestEntry, clip?: AnimationClip): RootMotionMetadata | null {
   const sourceValue = ownValue(entry, "source");
-  if (sourceValue !== undefined && !isRecord(sourceValue)) return null;
-  const entrySource = isRecord(sourceValue) ? sourceValue : {};
-  const clipMetadataValue = clip && isRecord(clip) ? ownValue(clip, "metadata") : undefined;
-  const clipMetadata = isRecord(clipMetadataValue) ? clipMetadataValue : {};
+  if (sourceValue !== undefined && !isPlainRecord(sourceValue)) return null;
+  const entrySource = isPlainRecord(sourceValue) ? sourceValue : {};
+  const clipMetadataValue = clip && isPlainRecord(clip) ? ownValue(clip, "metadata") : undefined;
+  const clipMetadata = isPlainRecord(clipMetadataValue) ? clipMetadataValue : {};
   const sourceRootMotion = ownValue(entrySource, "rootMotion");
   if (sourceRootMotion !== undefined) {
     if (typeof sourceRootMotion === "string")
       return isRootMotionPolicy(sourceRootMotion) ? { policy: sourceRootMotion, provenance: "unknown" } : null;
-    if (!isRecord(sourceRootMotion) || !hasOwn(sourceRootMotion, "policy")) return null;
+    if (!isPlainRecord(sourceRootMotion) || !hasOwn(sourceRootMotion, "policy")) return null;
     const policy = ownValue(sourceRootMotion, "policy");
     const provenance = ownValue(sourceRootMotion, "provenance");
     const translationPolicy = ownValue(sourceRootMotion, "translationPolicy");
@@ -807,7 +811,7 @@ function readManifestRootMotionCarrierHint(
   issues: RootMotionCarrierHintIssue[]
 ): ManifestRootMotionCarrierHintRead {
   const sourceValue = ownValue(entry, "source");
-  if (sourceValue !== undefined && !isRecord(sourceValue)) {
+  if (sourceValue !== undefined && !isPlainRecord(sourceValue)) {
     pushRootMotionCarrierHintIssue(
       issues,
       "manifest",
@@ -817,7 +821,7 @@ function readManifestRootMotionCarrierHint(
     );
     return { candidate: null, blocksClipFallback: true };
   }
-  const entrySource = isRecord(sourceValue) ? sourceValue : {};
+  const entrySource = isPlainRecord(sourceValue) ? sourceValue : {};
   const sourceRootMotion = rootMotionCarrierOwnValue(entrySource, "rootMotion");
   if (sourceRootMotion !== undefined) {
     if (typeof sourceRootMotion === "string") {
@@ -832,7 +836,7 @@ function readManifestRootMotionCarrierHint(
       }
       return { candidate: null, blocksClipFallback: true };
     }
-    if (!isRecord(sourceRootMotion)) {
+    if (!isPlainRecord(sourceRootMotion)) {
       pushRootMotionCarrierHintIssue(
         issues,
         "manifest",
@@ -880,9 +884,9 @@ function readClipRootMotionCarrierHints(
   clip: AnimationClip | undefined,
   issues: RootMotionCarrierHintIssue[]
 ): RootMotionCarrierHintCandidate[] {
-  const metadata = clip && isRecord(clip) ? ownValue(clip, "metadata") : undefined;
+  const metadata = clip && isPlainRecord(clip) ? ownValue(clip, "metadata") : undefined;
   if (metadata === undefined) return [];
-  if (!isRecord(metadata)) {
+  if (!isPlainRecord(metadata)) {
     pushRootMotionCarrierHintIssue(
       issues,
       "clip-metadata",
@@ -894,7 +898,7 @@ function readClipRootMotionCarrierHints(
   }
   const candidates: RootMotionCarrierHintCandidate[] = [];
   const rootMotion = rootMotionCarrierOwnValue(metadata, "rootMotion");
-  const rootMotionCarrier = isRecord(rootMotion) ? rootMotionCarrierOwnValue(rootMotion, "carrier") : undefined;
+  const rootMotionCarrier = isPlainRecord(rootMotion) ? rootMotionCarrierOwnValue(rootMotion, "carrier") : undefined;
   if (rootMotionCarrier !== undefined) {
     const candidate = readRootMotionCarrierHintValue(
       rootMotionCarrier,
@@ -976,7 +980,7 @@ function readRootMotionCarrierHintValue(
     pushInvalidRootMotionCarrierHintIssue(issues, source, field, value);
     return null;
   }
-  if (!isRecord(value)) {
+  if (!isPlainRecord(value)) {
     pushInvalidRootMotionCarrierHintIssue(issues, source, field, value);
     return null;
   }
@@ -1280,10 +1284,6 @@ function pushRootMotionCarrierHintIssue(
   issues.push({ source, field, code, message });
 }
 
-function isRootMotionPolicy(value: unknown): value is RootMotionPolicy {
-  return value === "none" || value === "preserved" || value === "stripped-to-in-place";
-}
-
 function isRootMotionProvenance(value: unknown): value is RootMotionProvenance {
   return (
     value === "unknown" ||
@@ -1300,7 +1300,7 @@ function readRootMotionChannelPolicyValue(
   channel: "translation" | "yaw",
   prefix = ""
 ): RootMotionPolicy | null {
-  if (!isRecord(metadata)) return null;
+  if (!isPlainRecord(metadata)) return null;
   const key = `${prefix}${channel === "translation" ? "Translation" : "Yaw"}Policy`;
   const compactKey = channel === "translation" ? "translationPolicy" : "yawPolicy";
   const compactValue = ownValue(metadata, compactKey);
@@ -1324,7 +1324,7 @@ function truncateFormattedValue(value: string): string {
 }
 
 function readLoadedManifest(value: unknown, url: string): AnimationManifest {
-  if (!isRecord(value)) throw new Error(`manifest ${url} must be an object`);
+  if (!isPlainRecord(value)) throw new Error(`manifest ${url} must be an object`);
   return value as AnimationManifest;
 }
 
@@ -1411,7 +1411,7 @@ function readManifestClips(
   manifest: AnimationManifest,
   maxClips = MAX_MANIFEST_CLIPS_PER_MANIFEST
 ): AnimationManifestEntry[] | null {
-  if (!isRecord(manifest)) return null;
+  if (!isPlainRecord(manifest)) return null;
   const clips = ownValue(manifest, "clips");
   return manifestClipsTableIssue(clips, maxClips) === null ? (clips as AnimationManifestEntry[]) : null;
 }
@@ -1423,25 +1423,8 @@ function manifestClipsTableIssue(value: unknown, maxClips = MAX_MANIFEST_CLIPS_P
   return null;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value) &&
-    Object.prototype.toString.call(value) === "[object Object]"
-  );
-}
-
 function isManifestEntryObject(value: unknown): value is AnimationManifestEntry {
-  return isRecord(value);
-}
-
-function hasOwn(value: object, field: string): boolean {
-  return Object.prototype.hasOwnProperty.call(value, field);
-}
-
-function ownValue(value: object, field: string): unknown {
-  return hasOwn(value, field) ? (value as Record<string, unknown>)[field] : undefined;
+  return isPlainRecord(value);
 }
 
 function readManifestEntryId(entry: AnimationManifestEntry): string | undefined {
@@ -1461,12 +1444,12 @@ function readManifestEntryUrl(entry: AnimationManifestEntry): string | undefined
 
 function readManifestValidationStatus(entry: AnimationManifestEntry): unknown {
   const validation = ownValue(entry, "validation");
-  return isRecord(validation) ? ownValue(validation, "status") : undefined;
+  return isPlainRecord(validation) ? ownValue(validation, "status") : undefined;
 }
 
 function readManifestValidationReason(entry: AnimationManifestEntry): string | undefined {
   const validation = ownValue(entry, "validation");
-  if (!isRecord(validation)) return undefined;
+  if (!isPlainRecord(validation)) return undefined;
   const reason = ownValue(validation, "reason");
   return isNonEmptyString(reason) ? reason : undefined;
 }
@@ -1506,11 +1489,4 @@ function optionalStringArrayIssue(value: unknown, label: string): string | null 
     isDenseArray(value) &&
     value.every(isNonEmptyString);
   return valid ? null : `has invalid ${label} metadata`;
-}
-
-function isDenseArray(value: readonly unknown[]): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    if (!Object.prototype.hasOwnProperty.call(value, index)) return false;
-  }
-  return true;
 }

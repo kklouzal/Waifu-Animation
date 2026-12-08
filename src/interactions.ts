@@ -7,6 +7,7 @@ import {
 } from "./character-controller.js";
 import { type Transform, clamp, cloneQuat, cloneTransform, cloneVec3 } from "./math.js";
 import type { WorldCoordinatorReservationGrant, WorldCoordinatorReservationRequest } from "./world-coordinator.js";
+import { isNonEmptyString, isReadonlyArray, isRecord } from "./value-guards.js";
 
 export const CHARACTER_INTERACTIONS_SCHEMA_VERSION = 1;
 export const INTERACTION_COORDINATOR_SCHEMA_VERSION = 1;
@@ -2552,16 +2553,4 @@ function isOwnerMode(value: unknown): value is InteractionOwnerMode {
 
 function isWorldReservationKind(value: unknown): value is WorldCoordinatorReservationGrant["kind"] {
   return value === "destination" || value === "resource" || value === "path-blocker" || value === "custom";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isReadonlyArray(value: unknown): value is readonly unknown[] {
-  return Array.isArray(value);
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0;
 }

@@ -87,6 +87,22 @@ export function sanitizeNonNegativeIntegerWithFlooredFallbackOrZero(
   return Number.isInteger(value) && value >= 0 ? value : 0;
 }
 
+/** Wraps a yaw angle to [-PI, PI); non-finite input maps to 0 and -0 is normalized to 0. */
+export function wrapYaw(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  let yaw = ((((value + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
+  if (Object.is(yaw, -0)) yaw = 0;
+  return yaw;
+}
+
+/** Sums two clock values after clamping each to a finite non-negative number; saturates at Number.MAX_VALUE. */
+export function addFiniteNonNegativeTime(a: number, b: number): number {
+  const left = Number.isFinite(a) ? Math.max(0, a) : 0;
+  const right = Number.isFinite(b) ? Math.max(0, b) : 0;
+  const sum = left + right;
+  return Number.isFinite(sum) ? sum : Number.MAX_VALUE;
+}
+
 function cloneMat4(matrix: NumericArray): Mat4 {
   return new Float32Array(Array.from({ length: 16 }, (_, index) => matrix[index]!));
 }

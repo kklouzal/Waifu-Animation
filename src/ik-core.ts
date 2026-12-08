@@ -696,7 +696,7 @@ function rotationFromMat4(matrix: Mat4): Quat {
   return normalizeQuat([(zAxis[0] + xAxis[2]) / s, (yAxis[2] + zAxis[1]) / s, 0.25 * s, (xAxis[1] - yAxis[0]) / s]);
 }
 
-function transformLinearVector(matrix: Mat4, vector: Vec3): Vec3 {
+export function transformLinearVector(matrix: Mat4, vector: Vec3): Vec3 {
   const x = vector[0],
     y = vector[1],
     z = vector[2];
@@ -707,7 +707,7 @@ function transformLinearVector(matrix: Mat4, vector: Vec3): Vec3 {
   ];
 }
 
-function finiteVec3(value: Vec3 | undefined, fallback: Vec3): Vec3 {
+export function finiteVec3(value: Vec3 | undefined, fallback: Vec3): Vec3 {
   if (!value) return fallback;
   if (value.every(Number.isFinite)) return value;
   return [
@@ -717,7 +717,7 @@ function finiteVec3(value: Vec3 | undefined, fallback: Vec3): Vec3 {
   ];
 }
 
-function finiteLength(value: Vec3, fallback: number): number {
+export function finiteLength(value: Vec3, fallback: number): number {
   const length = lengthVec3(value);
   return Number.isFinite(length) ? length : fallback;
 }

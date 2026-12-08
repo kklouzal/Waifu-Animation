@@ -59,6 +59,7 @@ import {
   trackNameMatchesRule
 } from "./masks.js";
 import { retargetQuaternionTrackValues } from "./retargeting.js";
+import { isRootMotionPolicy } from "./manifest-clip-helpers.js";
 
 export * from "./three-geometry.js";
 
@@ -748,10 +749,6 @@ function entryHasResidualPelvisCarrier(entry: AnimationManifestEntry): boolean {
     metadata.bakeMode === "remove-linear-trajectory" &&
     (metadata.owner === "director-xz" || (metadata.owner === "none" && metadata.support === "contact-aware-stationary"))
   );
-}
-
-function isRootMotionPolicy(value: unknown): value is RootMotionPolicy {
-  return value === "none" || value === "preserved" || value === "stripped-to-in-place";
 }
 
 export function configureThreeRuntimeAction(action: AnimationAction): AnimationAction {

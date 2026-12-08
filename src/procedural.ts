@@ -11,6 +11,7 @@ import {
   randomRange,
   smoothPulse
 } from "./math.js";
+import { addFiniteNonNegativeTime } from "./numeric-helpers.js";
 
 export type LookAtDistribution = {
   eyes: { yaw: number; pitch: number; weight: number };
@@ -44,13 +45,6 @@ const TAU = Math.PI * 2;
 
 function canonicalZero(value: number): number {
   return Object.is(value, -0) ? 0 : value;
-}
-
-function addFiniteNonNegativeTime(a: number, b: number): number {
-  const left = finiteNonNegative(a, 0);
-  const right = finiteNonNegative(b, 0);
-  const sum = left + right;
-  return Number.isFinite(sum) ? sum : Number.MAX_VALUE;
 }
 
 function periodicSin(elapsedSeconds: number, angularFrequency: number, phase = 0): number {

@@ -9,6 +9,8 @@ import type {
 } from "./character-animation-graph.js";
 import type { CharacterActionIntent } from "./character-controller.js";
 import type { LayerBlendMode } from "./runtime.js";
+import { isReadonlyArray, isRecord } from "./value-guards.js";
+import { readBoundedId, readSafeSequence } from "./character-shared.js";
 
 export const CHARACTER_ANIMATION_BINDING_SCHEMA_VERSION = 1;
 
@@ -186,7 +188,6 @@ export type CharacterAnimationBindingResolveOptions = {
   output?: CharacterAnimationBindingOutput;
 };
 
-const MAX_ID_LENGTH = 160;
 const MAX_CLIP_ASSETS = 1024;
 const MAX_BINDINGS = 1024;
 const DEFAULT_MAX_REQUESTS_PER_RESOLVE = 512;
@@ -1706,14 +1707,6 @@ function scaleWeight(weight: number, runtime: CharacterAnimationBindingRuntimePo
   return clamp01(scaled);
 }
 
-function readSafeSequence(value: unknown): number {
-  return Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : 0;
-}
-
-function readBoundedId(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 && value.length <= MAX_ID_LENGTH ? value : null;
-}
-
 function resetBindingOutput(output: CharacterAnimationBindingOutput): void {
   output.schemaVersion = CHARACTER_ANIMATION_BINDING_SCHEMA_VERSION;
   output.sequence = 0;
@@ -1741,14 +1734,6 @@ function pushIssue(
     message: "character animation binding issue reporting reached maxIssues"
   };
   issues[maxIssues - 1] = overflow;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isReadonlyArray(value: unknown): value is readonly unknown[] {
-  return Array.isArray(value);
 }
 
 function clamp(value: number, min: number, max: number): number {
