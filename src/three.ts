@@ -651,7 +651,10 @@ export function createThreeRuntimeClipsForEntry<TEntry extends AnimationManifest
   const yawPolicy = readThreeRuntimeRootMotionChannelPolicy(entry, animationClip, "yaw");
   if (translationPolicy === "stripped-to-in-place" && !preservesResidualPelvisCarrier)
     applyThreeTrackPolicy(animationClip, ROOT_TRANSLATION_EXCLUDE_POLICY);
-  if (yawPolicy === "stripped-to-in-place") applyThreeTrackPolicy(animationClip, ROOT_YAW_EXCLUDE_POLICY);
+  // A residual pelvis carrier keeps its rotation like its translation: under an externally owned root the carrier's
+  // twist, tilt and sway are pose content (the validator applies the same exemption), not unextracted root turning.
+  if (yawPolicy === "stripped-to-in-place" && !preservesResidualPelvisCarrier)
+    applyThreeTrackPolicy(animationClip, ROOT_YAW_EXCLUDE_POLICY);
   if (entry.loop === false) {
     if (!entryHasVerticalTransitionPelvisCarrier(entry))
       applyThreeTrackPolicy(animationClip, OVERLAY_UPPER_BODY_TRACK_POLICY);

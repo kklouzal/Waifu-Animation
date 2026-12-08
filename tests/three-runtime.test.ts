@@ -651,6 +651,82 @@ export async function runThreeRuntimeTests(): Promise<void> {
     "non-looping vertical-transition runtime clips should retain the explicitly owned hips Y track"
   );
 
+  const residualCarrierRuntimeRoot = new Object3D();
+  const residualCarrierHips = new Object3D();
+  residualCarrierHips.name = "hips";
+  residualCarrierRuntimeRoot.add(residualCarrierHips);
+  const residualCarrierSourceClip: AnimationClip = {
+    id: "residual-carrier-source",
+    duration: 1,
+    loop: true,
+    tracks: [
+      {
+        humanBone: "hips",
+        property: "translation",
+        times: toFloat32Array([0, 1]),
+        values: toFloat32Array([0, 0, 0, 0.01, 0, 0])
+      },
+      {
+        humanBone: "hips",
+        property: "rotation",
+        times: toFloat32Array([0, 1]),
+        values: toFloat32Array([0, 0, 0, 1, 0, 0.0998, 0, 0.995])
+      }
+    ]
+  };
+  const residualRootMotion = {
+    policy: "stripped-to-in-place",
+    provenance: "preserved-in-clip",
+    owner: "none",
+    carrier: "hips",
+    units: "meters-target-rest-offset",
+    bakeMode: "remove-linear-trajectory",
+    extractedAxes: ["x", "z"],
+    preservedAxes: ["y"],
+    support: "contact-aware-stationary"
+  } as const;
+  const hipsQuaternionTrack = `${residualCarrierHips.uuid}.quaternion`;
+  const residualCarrierClip = createThreeAnimationClip(residualCarrierSourceClip, {
+    resolveBone: (humanBone) => (humanBone === "hips" ? residualCarrierHips : null)
+  });
+  createThreeRuntimeClipsForEntry(
+    {
+      id: "residual-carrier",
+      label: "Residual Carrier",
+      url: "/residual-carrier.waifuanim.bin",
+      format: WAIFU_ANIMATION_BINARY_FORMAT,
+      loop: true,
+      source: { rootMotion: residualRootMotion }
+    },
+    new AnimationMixer(residualCarrierRuntimeRoot),
+    residualCarrierClip
+  );
+  assert.equal(
+    residualCarrierClip.tracks.some((track) => track.name === hipsQuaternionTrack),
+    true,
+    "a residual stationary pelvis carrier should keep its hips rotation under stripped-to-in-place, as the validator allows"
+  );
+  const bareStrippedClip = createThreeAnimationClip(residualCarrierSourceClip, {
+    resolveBone: (humanBone) => (humanBone === "hips" ? residualCarrierHips : null)
+  });
+  createThreeRuntimeClipsForEntry(
+    {
+      id: "bare-stripped-carrier",
+      label: "Bare Stripped Carrier",
+      url: "/bare-stripped-carrier.waifuanim.bin",
+      format: WAIFU_ANIMATION_BINARY_FORMAT,
+      loop: true,
+      source: { rootMotion: { policy: "stripped-to-in-place" } }
+    },
+    new AnimationMixer(residualCarrierRuntimeRoot),
+    bareStrippedClip
+  );
+  assert.equal(
+    bareStrippedClip.tracks.some((track) => track.name === hipsQuaternionTrack),
+    false,
+    "a stripped clip without a residual carrier contract should still lose its root carrier rotation"
+  );
+
   const namedRootCarrierRuntimeRoot = new Object3D();
   const rootTranslationBone = new Object3D();
   rootTranslationBone.name = "root";
