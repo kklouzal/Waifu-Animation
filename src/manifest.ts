@@ -7,6 +7,7 @@ import {
   isRootCarrierRotationTrack,
   isRootCarrierTranslationTrack,
   isRootMotionPolicy,
+  isResidualRootCarrier,
   resolveManifestPlaybackWindow,
   type RootMotionPolicy,
   rootCarrierRotationTrackHasYawMotion,
@@ -14,6 +15,7 @@ import {
 } from "./manifest-clip-helpers.js";
 
 export type { RootMotionPolicy };
+export { isResidualRootCarrier, isVerticalTransitionRootCarrier } from "./manifest-clip-helpers.js";
 import {
   type HumanoidBoneName,
   type HumanoidBoneNameLike,
@@ -345,7 +347,7 @@ export function inspectClipAsset(entry: AnimationManifestEntry, clip: AnimationC
     });
   }
   if (translationPolicy === "stripped-to-in-place") {
-    if (movingRootCarrierTranslationTrack && !isIntentionalResidualRootCarrier(entry)) {
+    if (movingRootCarrierTranslationTrack && !isResidualRootCarrier(entry)) {
       issues.push({
         joint: String(movingRootCarrierTranslationTrack.joint ?? movingRootCarrierTranslationTrack.humanBone ?? ""),
         property: movingRootCarrierTranslationTrack.property,
@@ -355,7 +357,7 @@ export function inspectClipAsset(entry: AnimationManifestEntry, clip: AnimationC
   }
   // An intentional residual carrier keeps the pelvis's natural motion relative to an externally owned root, so
   // carrier yaw oscillation (like residual translation) is pose content rather than unextracted root turning.
-  if (yawPolicy === "stripped-to-in-place" && movingRootCarrierYawTrack && !isIntentionalResidualRootCarrier(entry)) {
+  if (yawPolicy === "stripped-to-in-place" && movingRootCarrierYawTrack && !isResidualRootCarrier(entry)) {
     issues.push({
       joint: String(movingRootCarrierYawTrack.joint ?? movingRootCarrierYawTrack.humanBone ?? ""),
       property: movingRootCarrierYawTrack.property,
@@ -580,43 +582,6 @@ export function readRequiredAnimationCoverage(entry: AnimationManifestEntry): Re
       ? Array.from(new Set(requiredJoints.filter((joint): joint is string => isNonEmptyString(joint)))).sort()
       : []
   };
-}
-
-function exactRootMotionAxes(value: unknown, expected: readonly string[]): boolean {
-  if (
-    !Array.isArray(value) ||
-    value.length > 3 ||
-    !isDenseArray(value) ||
-    value.some((axis) => typeof axis !== "string")
-  ) {
-    return false;
-  }
-  const actual = Array.from(new Set(value)).sort();
-  const sortedExpected = [...expected].sort();
-  return actual.length === sortedExpected.length && actual.every((axis, index) => axis === sortedExpected[index]);
-}
-
-function isIntentionalResidualRootCarrier(entry: AnimationManifestEntry): boolean {
-  const source = ownValue(entry, "source");
-  const rootMotion = isPlainRecord(source) ? ownValue(source, "rootMotion") : undefined;
-  if (!isPlainRecord(rootMotion)) return false;
-  const metadata = rootMotion;
-  const verticalTransition =
-    ownValue(metadata, "owner") === "director-xz" &&
-    ownValue(metadata, "support") === "vertical-transition" &&
-    ownValue(metadata, "bakeMode") === "reference" &&
-    exactRootMotionAxes(ownValue(metadata, "extractedAxes"), ["x", "z"]) &&
-    exactRootMotionAxes(ownValue(metadata, "preservedAxes"), ["y"]);
-  const residualTrajectory =
-    ownValue(metadata, "bakeMode") === "remove-linear-trajectory" &&
-    (ownValue(metadata, "owner") === "director-xz" ||
-      (ownValue(metadata, "owner") === "none" && ownValue(metadata, "support") === "contact-aware-stationary"));
-  return (
-    ownValue(metadata, "policy") === "stripped-to-in-place" &&
-    ownValue(metadata, "carrier") === "hips" &&
-    ownValue(metadata, "units") === "meters-target-rest-offset" &&
-    (verticalTransition || residualTrajectory)
-  );
 }
 
 function clipRootMotionPolicyIssue(clip: AnimationClip): string | null {

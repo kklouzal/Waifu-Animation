@@ -59,7 +59,7 @@ import {
   trackNameMatchesRule
 } from "./masks.js";
 import { retargetQuaternionTrackValues } from "./retargeting.js";
-import { isRootMotionPolicy } from "./manifest-clip-helpers.js";
+import { isResidualRootCarrier, isRootMotionPolicy, isVerticalTransitionRootCarrier } from "./manifest-clip-helpers.js";
 
 export * from "./three-geometry.js";
 
@@ -646,7 +646,7 @@ export function createThreeRuntimeClipsForEntry<TEntry extends AnimationManifest
   mixer: AnimationMixer,
   animationClip: ThreeAnimationClip
 ): ThreeRuntimeClip<TEntry>[] {
-  const preservesResidualPelvisCarrier = entryHasResidualPelvisCarrier(entry);
+  const preservesResidualPelvisCarrier = isResidualRootCarrier(entry);
   const translationPolicy = readThreeRuntimeRootMotionChannelPolicy(entry, animationClip, "translation");
   const yawPolicy = readThreeRuntimeRootMotionChannelPolicy(entry, animationClip, "yaw");
   if (translationPolicy === "stripped-to-in-place" && !preservesResidualPelvisCarrier)
@@ -656,7 +656,7 @@ export function createThreeRuntimeClipsForEntry<TEntry extends AnimationManifest
   if (yawPolicy === "stripped-to-in-place" && !preservesResidualPelvisCarrier)
     applyThreeTrackPolicy(animationClip, ROOT_YAW_EXCLUDE_POLICY);
   if (entry.loop === false) {
-    if (!entryHasVerticalTransitionPelvisCarrier(entry))
+    if (!isVerticalTransitionRootCarrier(entry))
       applyThreeTrackPolicy(animationClip, OVERLAY_UPPER_BODY_TRACK_POLICY);
     animationClip.name = `${entry.id}:overlay`;
     return [createThreeRuntimeClip(entry, mixer, animationClip, "overlay")];
@@ -715,43 +715,6 @@ function rootMotionChannelPolicyUserDataKey(channel: "translation" | "yaw"): str
   return channel === "translation"
     ? THREE_ROOT_MOTION_TRANSLATION_POLICY_USER_DATA
     : THREE_ROOT_MOTION_YAW_POLICY_USER_DATA;
-}
-
-function exactRootMotionAxes(value: unknown, expected: readonly string[]): boolean {
-  if (!Array.isArray(value) || value.some((axis) => typeof axis !== "string")) return false;
-  const actual = Array.from(new Set(value)).sort();
-  const sortedExpected = [...expected].sort();
-  return actual.length === sortedExpected.length && actual.every((axis, index) => axis === sortedExpected[index]);
-}
-
-function entryHasVerticalTransitionPelvisCarrier(entry: AnimationManifestEntry): boolean {
-  const rootMotion = entry.source?.rootMotion;
-  if (typeof rootMotion !== "object" || rootMotion === null) return false;
-  const metadata = rootMotion as Record<string, unknown>;
-  return (
-    metadata.policy === "stripped-to-in-place" &&
-    metadata.owner === "director-xz" &&
-    metadata.carrier === "hips" &&
-    metadata.units === "meters-target-rest-offset" &&
-    metadata.support === "vertical-transition" &&
-    metadata.bakeMode === "reference" &&
-    exactRootMotionAxes(metadata.extractedAxes, ["x", "z"]) &&
-    exactRootMotionAxes(metadata.preservedAxes, ["y"])
-  );
-}
-
-function entryHasResidualPelvisCarrier(entry: AnimationManifestEntry): boolean {
-  if (entryHasVerticalTransitionPelvisCarrier(entry)) return true;
-  const rootMotion = entry.source?.rootMotion;
-  if (typeof rootMotion !== "object" || rootMotion === null) return false;
-  const metadata = rootMotion as Record<string, unknown>;
-  return (
-    metadata.policy === "stripped-to-in-place" &&
-    metadata.carrier === "hips" &&
-    metadata.units === "meters-target-rest-offset" &&
-    metadata.bakeMode === "remove-linear-trajectory" &&
-    (metadata.owner === "director-xz" || (metadata.owner === "none" && metadata.support === "contact-aware-stationary"))
-  );
 }
 
 export function configureThreeRuntimeAction(action: AnimationAction): AnimationAction {

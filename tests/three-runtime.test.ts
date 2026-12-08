@@ -1,4 +1,4 @@
-import type { AnimationClip } from "./test-api.js";
+import type { AnimationClip, AnimationManifestEntry } from "./test-api.js";
 import {
   AnimationMixer,
   LoopOnce,
@@ -17,6 +17,8 @@ import {
   calculateThreeRuntimeStartTime,
   createThreeAnimationClip,
   createThreeRuntimeClipsForEntry,
+  inspectClipAsset,
+  isResidualRootCarrier,
   multiplyQuat,
   normalizedHumanoidDeltaFromSourceLocalSample,
   prepareThreeRuntimeAction,
@@ -726,6 +728,70 @@ export async function runThreeRuntimeTests(): Promise<void> {
     false,
     "a stripped clip without a residual carrier contract should still lose its root carrier rotation"
   );
+
+  // Validator/runtime parity: for every root-motion contract, a moving hips carrier the validator accepts under
+  // stripped-to-in-place is exactly the carrier the runtime keeps (both channels), and a rejected one is removed.
+  const residualBase = {
+    policy: "stripped-to-in-place",
+    owner: "none",
+    carrier: "hips",
+    units: "meters-target-rest-offset",
+    bakeMode: "remove-linear-trajectory",
+    support: "contact-aware-stationary"
+  };
+  const verticalBase = {
+    policy: "stripped-to-in-place",
+    owner: "director-xz",
+    carrier: "hips",
+    units: "meters-target-rest-offset",
+    bakeMode: "reference",
+    support: "vertical-transition",
+    extractedAxes: ["x", "z"],
+    preservedAxes: ["y"]
+  };
+  const parityVariants: Array<[string, Record<string, unknown>]> = [
+    ["stationary residual", residualBase],
+    ["director-owned residual", { ...residualBase, owner: "director-xz", support: "director-locomotion" }],
+    ["vertical transition", verticalBase],
+    ["vertical transition with extra extracted axis", { ...verticalBase, extractedAxes: ["x", "y", "z"] }],
+    ["unowned locomotion residual", { ...residualBase, support: "director-locomotion" }],
+    ["reference bake without vertical support", { ...residualBase, bakeMode: "reference" }],
+    ["centimeter units", { ...residualBase, units: "centimeters" }],
+    ["non-hips carrier", { ...residualBase, carrier: "root" }],
+    ["bare policy", { policy: "stripped-to-in-place" }]
+  ];
+  const paritySourceClip: AnimationClip = {
+    ...residualCarrierSourceClip,
+    tracks: [
+      residualCarrierSourceClip.tracks[0]!,
+      {
+        humanBone: "hips",
+        property: "rotation",
+        times: toFloat32Array([0, 1]),
+        values: toFloat32Array([...quatFromAxisAngle([0, 1, 0], 0), ...quatFromAxisAngle([0, 1, 0], 0.2)])
+      }
+    ]
+  };
+  const parityPositionTrack = `${residualCarrierHips.uuid}.position`;
+  for (const [label, rootMotion] of parityVariants) {
+    const entry = {
+      id: `parity-${label}`,
+      label,
+      url: `/parity.waifuanim.bin`,
+      format: WAIFU_ANIMATION_BINARY_FORMAT,
+      loop: true,
+      source: { rootMotion }
+    } as AnimationManifestEntry;
+    const accepted = inspectClipAsset(entry, paritySourceClip).accepted;
+    assert.equal(isResidualRootCarrier(entry), accepted, `${label}: the shared residual predicate decides validation`);
+    const runtimeClip = createThreeAnimationClip(paritySourceClip, {
+      resolveBone: (humanBone) => (humanBone === "hips" ? residualCarrierHips : null)
+    });
+    createThreeRuntimeClipsForEntry(entry, new AnimationMixer(residualCarrierRuntimeRoot), runtimeClip);
+    const names = runtimeClip.tracks.map((track) => track.name);
+    assert.equal(names.includes(hipsQuaternionTrack), accepted, `${label}: runtime keeps hips rotation iff validated`);
+    assert.equal(names.includes(parityPositionTrack), accepted, `${label}: runtime keeps hips translation iff validated`);
+  }
 
   const namedRootCarrierRuntimeRoot = new Object3D();
   const rootTranslationBone = new Object3D();
