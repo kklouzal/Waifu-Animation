@@ -641,10 +641,20 @@ export function createThreeRuntimeClip<TEntry extends AnimationManifestEntry>(
   };
 }
 
+export interface ThreeRuntimeClipsForEntryOptions {
+  /**
+   * Lane for a one-shot (`loop: false`) entry. `"overlay"` (default) masks it to the upper body over the base;
+   * `"base"` plays it as a single full-body base clip, for whole-body one-shots the application sequences itself
+   * (posture transitions, in-posture actions). Looping entries always get two base instances for crossfades.
+   */
+  oneShotLane?: "overlay" | "base";
+}
+
 export function createThreeRuntimeClipsForEntry<TEntry extends AnimationManifestEntry>(
   entry: TEntry,
   mixer: AnimationMixer,
-  animationClip: ThreeAnimationClip
+  animationClip: ThreeAnimationClip,
+  options: ThreeRuntimeClipsForEntryOptions = {}
 ): ThreeRuntimeClip<TEntry>[] {
   const preservesResidualPelvisCarrier = isResidualRootCarrier(entry);
   const translationPolicy = readThreeRuntimeRootMotionChannelPolicy(entry, animationClip, "translation");
@@ -655,6 +665,11 @@ export function createThreeRuntimeClipsForEntry<TEntry extends AnimationManifest
   // twist, tilt and sway are pose content (the validator applies the same exemption), not unextracted root turning.
   if (yawPolicy === "stripped-to-in-place" && !preservesResidualPelvisCarrier)
     applyThreeTrackPolicy(animationClip, ROOT_YAW_EXCLUDE_POLICY);
+  if (entry.loop === false && options.oneShotLane === "base") {
+    applyThreeTrackPolicy(animationClip, AUTHORED_BASE_TRACK_POLICY);
+    animationClip.name = `${entry.id}:base:a`;
+    return [createThreeRuntimeClip(entry, mixer, animationClip, "base", 0)];
+  }
   if (entry.loop === false) {
     if (!isVerticalTransitionRootCarrier(entry))
       applyThreeTrackPolicy(animationClip, OVERLAY_UPPER_BODY_TRACK_POLICY);

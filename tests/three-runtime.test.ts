@@ -853,6 +853,33 @@ export async function runThreeRuntimeTests(): Promise<void> {
     "a vertical-transition overlay owns the whole body, pelvis included (its legs travel with it)"
   );
 
+  const baseOneShotClip = createThreeAnimationClip(residualCarrierSourceClip, {
+    resolveBone: (humanBone) => (humanBone === "hips" ? residualCarrierHips : null)
+  });
+  const baseOneShot = createThreeRuntimeClipsForEntry(
+    {
+      id: "base-one-shot",
+      label: "Base One Shot",
+      url: "/base-one-shot.waifuanim.bin",
+      format: WAIFU_ANIMATION_BINARY_FORMAT,
+      loop: false,
+      source: { rootMotion: residualRootMotion }
+    },
+    new AnimationMixer(residualCarrierRuntimeRoot),
+    baseOneShotClip,
+    { oneShotLane: "base" }
+  );
+  assert.deepEqual(
+    baseOneShot.map((clip) => [clip.lane, clip.instance]),
+    [["base", 0]],
+    "a one-shot requested in the base lane should be a single base instance"
+  );
+  assert.equal(
+    baseOneShotClip.tracks.some((track) => track.name === hipsQuaternionTrack),
+    true,
+    "a base-lane one-shot should keep the whole body, pelvis included, instead of the upper-body overlay mask"
+  );
+
   const namedRootCarrierRuntimeRoot = new Object3D();
   const rootTranslationBone = new Object3D();
   rootTranslationBone.name = "root";
