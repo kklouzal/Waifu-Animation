@@ -27,7 +27,6 @@ export * from "./masks.js";
 export * from "./manifest.js";
 export * from "./retargeting.js";
 export * from "./procedural.js";
-export * from "./ik.js";
 export * from "./foot-plant.js";
 export * from "./face.js";
 export * from "./debug.js";

@@ -49,6 +49,7 @@ Use `await createWasmAnimationRuntime(skeleton, kernelOptions)` or inject `creat
 - `wasm-kernel`: required scalar/SIMD asset loader, typed initialization/job failures, immutable packed assets, per-avatar sampling caches, reusable SoA pose arenas, composition, local-to-model, skinning, and procedural jobs.
 - `attachments`: renderer-agnostic Ozz-style joint attachment transform helpers.
 - `clip`: binary-backed clip types, import-time packing, validation, quaternion continuity, and offline inspection; runtime sampling uses retained WASM contexts.
+- `loop-seam`: `blendLoopSeam` spreads a looping clip's end-to-start mismatch over its final window so captured loops wrap without a snap.
 - `tracks`: generic user-channel tracks, sampling, optimization, and bounded edge triggering.
 - `motion`: offline root-motion extraction and generic motion-track planning; `AnimationRuntime` samples active clip carriers through its retained WASM backend.
 - `root-motion-authority`: explicit physics-driven, animation-driven, and hybrid root-motion authority contracts, runtime carrier selection from `AnimationRuntime` reports, no-double-apply ownership tokens, and engine-agnostic collision reconciliation.
@@ -71,7 +72,7 @@ Use `await createWasmAnimationRuntime(skeleton, kernelOptions)` or inject `creat
 - `face`: viseme mixer, expression mixer, blink scheduler.
 - `retargeting`: VRM humanoid helpers and rest-pose quaternion retargeting.
 - `binary`: versioned `.waifuanim.bin` encode/decode for animation keyframe payloads.
-- `three`: Three.js `AnimationClip`/`AnimationMixer` adapter for decoded authored animation clips, track policies, runtime clip lanes, action preparation, base-loop seam/transition policy helpers, overlay fade helpers, sanitized clip snapshots, reusable procedural application hooks, skinned/debug geometry and instancing adapters, and base/overlay/debug influence diagnostics.
+- `three`: Three.js `AnimationClip`/`AnimationMixer` adapter for decoded authored animation clips, track policies, runtime clip lanes, action preparation, base-loop seam/transition policy helpers, overlay fade helpers, sanitized clip snapshots, reusable procedural application hooks (including `applyThreeTwoBoneIk` for world-space two-bone IK on live bones), skinned/debug geometry and instancing adapters, and base/overlay/debug influence diagnostics.
 - `debug`, `validation`, and `asset-validation`: pose metrics, invalid transform diagnostics, runtime snapshots, input checks, and manifest/clip asset validation.
 
 ## Pipeline

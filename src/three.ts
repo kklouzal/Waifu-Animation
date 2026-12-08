@@ -309,6 +309,13 @@ export type ThreeFootPlantApplyResult = {
   issues: string[];
 };
 
+export type ThreeTwoBoneIkOptions = {
+  /** World-space target for the end bone. */
+  target: Vec3;
+  /** World-space bend-plane pole; defaults to the solver's upper-to-middle direction. */
+  pole?: Vec3;
+};
+
 export type ThreeFootPlantClearOptions = {
   resolveBone: ThreeBoneResolver;
   pelvis?: string;
@@ -1181,6 +1188,30 @@ function applyThreeLocomotionArmTargets(options: ThreeLocomotionUpperBodyPosture
       appliedLowerArm: appliedLowerArm || appliedFinalLowerArmDirection
     };
   });
+}
+
+/**
+ * Two-bone IK on live Three bones, in world space: solves from the bones' current world positions
+ * and applies the corrections the way solveTwoBoneIkCorrections defines them (rootCorrection
+ * pre-multiplies `upper`'s world rotation, then jointCorrection pre-multiplies `middle`'s), keeping
+ * each bone's parent and refreshing world matrices. Returns whether any bone changed.
+ */
+export function applyThreeTwoBoneIk(
+  upper: Object3D,
+  middle: Object3D,
+  end: Object3D,
+  options: ThreeTwoBoneIkOptions
+): boolean {
+  const ik = solveTwoBoneIkCorrections({
+    root: objectWorldVec3(upper),
+    joint: objectWorldVec3(middle),
+    end: objectWorldVec3(end),
+    target: options.target,
+    ...(options.pole === undefined ? {} : { pole: options.pole })
+  });
+  const appliedUpper = applyWorldQuaternionCorrection(upper, ik.rootCorrection, 1);
+  const appliedMiddle = applyWorldQuaternionCorrection(middle, ik.jointCorrection, 1);
+  return appliedUpper || appliedMiddle;
 }
 
 export function clearThreeFootPlantOffsets(options: ThreeFootPlantClearOptions): ThreeFootPlantClearResult {

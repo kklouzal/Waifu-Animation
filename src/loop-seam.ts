@@ -56,7 +56,11 @@ function blendTrackSeam(track: AnimationTrack, window: number): AnimationTrack {
       // Keep sign continuity with the previous key so interpolation takes the short path.
       if (key > 0) {
         const previous = (key - 1) * stride;
-        const dot = corrected[0] * out[previous]! + corrected[1] * out[previous + 1]! + corrected[2] * out[previous + 2]! + corrected[3] * out[previous + 3]!;
+        const dot =
+          corrected[0] * out[previous]! +
+          corrected[1] * out[previous + 1]! +
+          corrected[2] * out[previous + 2]! +
+          corrected[3] * out[previous + 3]!;
         if (dot < 0) corrected = [-corrected[0], -corrected[1], -corrected[2], -corrected[3]];
       }
       out.set(corrected, offset);

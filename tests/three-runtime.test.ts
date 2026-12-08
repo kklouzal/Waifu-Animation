@@ -8,6 +8,7 @@ import {
   WAIFU_ANIMATION_BINARY_FORMAT,
   adaptNormalizedHumanoidRotationValuesForTargetVrmMetaVersion,
   applyThreeStationarySupportResult,
+  applyThreeTwoBoneIk,
   assert,
   calculateThreeBaseLoopSeamWindow,
   calculateThreeBaseLoopTransitionWeights,
@@ -998,6 +999,38 @@ export async function runThreeRuntimeTests(): Promise<void> {
   assert.deepEqual(
     calculateThreeRuntimeInfluence([diagnosticOverlay, diagnosticDebug], { includeDebugAsOverlay: false }),
     { base: 0, overlay: 0.4, debug: 0.65 }
+  );
+
+  // World-space two-bone IK on live bones under a rotated, offset parent: the end bone reaches the
+  // target, bone lengths are kept, and the knee stays on the pole side.
+  const legRoot = new Object3D();
+  legRoot.position.set(0.3, 1, -0.2);
+  legRoot.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), 0.9);
+  const hipBone = new Object3D();
+  const kneeBone = new Object3D();
+  const ankleBone = new Object3D();
+  legRoot.add(hipBone);
+  hipBone.add(kneeBone);
+  kneeBone.add(ankleBone);
+  kneeBone.position.set(0, -0.45, 0.02);
+  ankleBone.position.set(0, -0.45, -0.02);
+  legRoot.updateMatrixWorld(true);
+  const hipWorld = hipBone.getWorldPosition(new Vector3());
+  const ankleBefore = ankleBone.getWorldPosition(new Vector3());
+  const legTarget = ankleBefore.clone().add(new Vector3(0.06, 0.1, -0.04));
+  const legPole = kneeBone.getWorldPosition(new Vector3()).sub(hipWorld);
+  assert.equal(
+    applyThreeTwoBoneIk(hipBone, kneeBone, ankleBone, { target: legTarget.toArray(), pole: legPole.toArray() }),
+    true
+  );
+  const kneeAfter = kneeBone.getWorldPosition(new Vector3());
+  assert.ok(ankleBone.getWorldPosition(new Vector3()).distanceTo(legTarget) < 1e-4, "two-bone IK reaches the target");
+  assert.ok(Math.abs(kneeAfter.distanceTo(hipWorld) - Math.hypot(0.45, 0.02)) < 1e-5, "upper length kept");
+  assert.ok(kneeAfter.clone().sub(hipWorld).dot(legPole) > 0, "knee bends toward the pole");
+  assert.equal(
+    applyThreeTwoBoneIk(hipBone, kneeBone, ankleBone, { target: legTarget.toArray() }),
+    false,
+    "solved chain needs no correction"
   );
 }
 
