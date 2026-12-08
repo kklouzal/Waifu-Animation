@@ -448,6 +448,60 @@ export async function runCoreRootMotionValidationTests(): Promise<void> {
     false,
     "vertical-transition metadata must not authorize retained horizontal root-carrier motion"
   );
+  const stationaryResidualRootMotion = {
+    policy: "stripped-to-in-place" as const,
+    owner: "none",
+    carrier: "hips",
+    units: "meters-target-rest-offset",
+    bakeMode: "remove-linear-trajectory",
+    support: "contact-aware-stationary"
+  };
+  const oscillatingHipsYawClip: AnimationClip = {
+    id: "idle-residual-hips-yaw",
+    duration: 1,
+    tracks: [
+      {
+        humanBone: "hips",
+        property: "rotation",
+        times: toFloat32Array([0, 0.5, 1]),
+        values: sanitizeQuaternionTrackValues([
+          ...quatFromAxisAngle([0, 1, 0], -0.12),
+          ...quatFromAxisAngle([0, 1, 0], 0.12),
+          ...quatFromAxisAngle([0, 1, 0], -0.12)
+        ])
+      }
+    ]
+  };
+  assert.equal(
+    inspectClipAsset(
+      {
+        id: oscillatingHipsYawClip.id,
+        label: "Idle Residual Hips Yaw",
+        url: "/idle-residual-hips-yaw.waifuanim.bin",
+        format: WAIFU_ANIMATION_BINARY_FORMAT,
+        source: { rootMotion: stationaryResidualRootMotion }
+      },
+      oscillatingHipsYawClip
+    ).accepted,
+    true,
+    "an intentional residual hips carrier keeps its natural yaw oscillation under stripped-to-in-place"
+  );
+  const nonResidualYawInspection = inspectClipAsset(
+    {
+      id: "idle-stripped-hips-yaw",
+      label: "Idle Stripped Hips Yaw",
+      url: "/idle-stripped-hips-yaw.waifuanim.bin",
+      format: WAIFU_ANIMATION_BINARY_FORMAT,
+      source: { rootMotion: { ...stationaryResidualRootMotion, support: "director-locomotion" } }
+    },
+    oscillatingHipsYawClip
+  );
+  assert.ok(
+    nonResidualYawInspection.issues.some(
+      (issue) => issue.message === "root-motion policy is stripped-to-in-place but root carrier yaw still moves"
+    ),
+    "hips yaw stays rejected when the residual-carrier metadata contract is not met"
+  );
 
   const preservedRootMotionHeadOnlyClip: AnimationClip = {
     id: "root-motion-head-only",

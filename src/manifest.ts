@@ -353,7 +353,9 @@ export function inspectClipAsset(entry: AnimationManifestEntry, clip: AnimationC
       });
     }
   }
-  if (yawPolicy === "stripped-to-in-place" && movingRootCarrierYawTrack) {
+  // An intentional residual carrier keeps the pelvis's natural motion relative to an externally owned root, so
+  // carrier yaw oscillation (like residual translation) is pose content rather than unextracted root turning.
+  if (yawPolicy === "stripped-to-in-place" && movingRootCarrierYawTrack && !isIntentionalResidualRootCarrier(entry)) {
     issues.push({
       joint: String(movingRootCarrierYawTrack.joint ?? movingRootCarrierYawTrack.humanBone ?? ""),
       property: movingRootCarrierYawTrack.property,
