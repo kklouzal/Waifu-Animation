@@ -822,7 +822,11 @@ export function calculateThreeOverlayFade(options: ThreeOverlayFadeOptions): Thr
   const fadeInSpeed = finiteNonNegative(options.fadeInSpeed ?? 6.5, 6.5);
   const fadeOutSpeed = finiteNonNegative(options.fadeOutSpeed ?? 5.5, 5.5);
   const blendSpeed = targetWeight < currentWeight ? fadeOutSpeed : fadeInSpeed;
-  const nextWeight = dampValue(currentWeight, targetWeight, blendSpeed, options.deltaSeconds);
+  // An exponential fade never reaches zero inside the window, and whatever weight remains when
+  // the clip runs out pops off in one frame. Cap the weight by a smoothstep of the time left.
+  const remaining = clamp((duration - time) / Math.max(fadeOutWindow, 1e-6), 0, 1);
+  const damped = dampValue(currentWeight, targetWeight, blendSpeed, options.deltaSeconds);
+  const nextWeight = fadingOut ? Math.min(damped, remaining * remaining * (3 - 2 * remaining)) : damped;
   return {
     fadeOutWindow,
     fadingOut,
