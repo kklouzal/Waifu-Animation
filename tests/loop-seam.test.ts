@@ -56,6 +56,7 @@ export function runLoopSeamTests(): void {
   let weight = 0.85;
   const duration = 3;
   let worstDrop = 0;
+  const drops: number[] = [];
   for (let time = 2.4; time <= duration + 1e-9; time += 1 / 60) {
     const fade = calculateThreeOverlayFade({
       time,
@@ -65,8 +66,15 @@ export function runLoopSeamTests(): void {
       deltaSeconds: 1 / 60
     });
     worstDrop = Math.max(worstDrop, weight - fade.nextWeight);
+    if (fade.fadingOut) drops.push(weight - fade.nextWeight);
     weight = fade.nextWeight;
   }
   assert.ok(weight < 0.005, `overlay weight at clip end ${weight}`);
   assert.ok(worstDrop < 0.08, `largest per-frame weight drop ${worstDrop}`);
+  // The fade eases in: its first steps are far smaller than its fastest, so a held pose
+  // (e.g. a raised arm) starts moving gently instead of jerking into motion.
+  assert.ok(
+    drops.length > 4 && (drops[0] ?? 1) < worstDrop * 0.2,
+    `fade-out starts gently (${drops[0]} vs ${worstDrop})`
+  );
 }

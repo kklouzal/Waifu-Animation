@@ -362,7 +362,9 @@ export function createThreeAnimationClip(clip: AnimationClip, options: ThreeAnim
   let runtimeDuration = playback.end - playback.start;
   const trackSourceNames: Record<string, string> = {};
   const mappedTrackNames = new Set<string>();
-  const clipUsesNormalizedHumanoidDeltas = clip.tracks.some((track) => track.rotationSpace === "normalized-humanoid-delta");
+  const clipUsesNormalizedHumanoidDeltas = clip.tracks.some(
+    (track) => track.rotationSpace === "normalized-humanoid-delta"
+  );
   const tracks = clip.tracks.flatMap((track) => {
     const boneName = track.humanBone ?? track.joint;
     if (!boneName) return [];
@@ -440,7 +442,11 @@ export function createThreeAnimationClip(clip: AnimationClip, options: ThreeAnim
     const threeTrack = new VectorKeyframeTrack(
       trackName,
       Float32Array.from(sampleWindow.times),
-      Float32Array.from(parentRest ? rotateVec3TrackValues(sampleWindow.values, invertQuat(cloneNormalizedQuat(parentRest))) : sampleWindow.values)
+      Float32Array.from(
+        parentRest
+          ? rotateVec3TrackValues(sampleWindow.values, invertQuat(cloneNormalizedQuat(parentRest)))
+          : sampleWindow.values
+      )
     );
     trackSourceNames[trackName] = `${String(boneName)}.${targetProperty}`;
     return [threeTrack];
@@ -507,7 +513,10 @@ function retargetNormalizedHumanoidDeltaTrackValues(
     if (isMalformedThreeQuaternion(raw)) invalidSamples += 1;
     const worldDelta: Quat = normalizeQuat(raw);
     // Express the world-aligned delta in the parent's rest frame: P^-1 * delta * P.
-    const delta: Quat = parentRest && parentRestInverse ? normalizeQuat(multiplyQuat(multiplyQuat(parentRestInverse, worldDelta), parentRest)) : worldDelta;
+    const delta: Quat =
+      parentRest && parentRestInverse
+        ? normalizeQuat(multiplyQuat(multiplyQuat(parentRestInverse, worldDelta), parentRest))
+        : worldDelta;
     const retargeted: Quat = targetRest ? multiplyQuat(delta, targetRest) : delta;
     const continuous: Quat = previous ? ensureShortestQuat(previous, retargeted) : retargeted;
     output.push(...continuous);
@@ -829,11 +838,20 @@ export function calculateThreeOverlayFade(options: ThreeOverlayFadeOptions): Thr
   const fadeInSpeed = finiteNonNegative(options.fadeInSpeed ?? 6.5, 6.5);
   const fadeOutSpeed = finiteNonNegative(options.fadeOutSpeed ?? 5.5, 5.5);
   const blendSpeed = targetWeight < currentWeight ? fadeOutSpeed : fadeInSpeed;
-  // An exponential fade never reaches zero inside the window, and whatever weight remains when
-  // the clip runs out pops off in one frame. Cap the weight by a smoothstep of the time left.
-  const remaining = clamp((duration - time) / Math.max(fadeOutWindow, 1e-6), 0, 1);
-  const damped = dampValue(currentWeight, targetWeight, blendSpeed, options.deltaSeconds);
-  const nextWeight = fadingOut ? Math.min(damped, remaining * remaining * (3 - 2 * remaining)) : damped;
+  // Fade out along a smoothstep of the time left: it reaches exactly zero when the clip runs out
+  // (an exponential fade left weight that popped off) and starts with zero slope (an exponential
+  // fade starts at full speed, a visible jerk when the overlay holds a raised arm). Scaling the
+  // current weight by the step's ratio over this frame follows the curve from wherever it began.
+  const fadeWindow = Math.max(fadeOutWindow, 1e-6);
+  const smooth = (value: number): number => value * value * (3 - 2 * value);
+  const remaining = clamp((duration - time) / fadeWindow, 0, 1);
+  const deltaSeconds = finiteNonNegative(options.deltaSeconds, 0);
+  const previous = smooth(clamp((duration - time + deltaSeconds) / fadeWindow, 0, 1));
+  const nextWeight = fadingOut
+    ? previous > 1e-6
+      ? Math.min(currentWeight, currentWeight * (smooth(remaining) / previous))
+      : 0
+    : dampValue(currentWeight, targetWeight, blendSpeed, options.deltaSeconds);
   return {
     fadeOutWindow,
     fadingOut,

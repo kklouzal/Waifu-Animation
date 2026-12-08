@@ -902,7 +902,9 @@ export async function runThreeRuntimeTests(): Promise<void> {
   assert.equal(overlayFadeOut.fadeOutWindow, 0.42);
   assert.equal(overlayFadeOut.fadingOut, true);
   assert.equal(overlayFadeOut.targetWeight, 0);
-  assert.ok(Math.abs(overlayFadeOut.nextWeight - 0.25) < 1e-6);
+  // Fade-out follows smoothstep(time left / window): 0.3 s left of 0.42 s, from a full step last frame.
+  const fadeOutLeft = 0.3 / 0.42;
+  assert.ok(Math.abs(overlayFadeOut.nextWeight - 0.5 * fadeOutLeft * fadeOutLeft * (3 - 2 * fadeOutLeft)) < 1e-6);
   const overlayFadeSanitizedBounds = calculateThreeOverlayFade({
     time: 1.7,
     duration: 2,
@@ -1051,7 +1053,12 @@ function runRawRigParentRestConjugationTest(): void {
       id: "raw-rig-parent-rest",
       duration: 1,
       tracks: [
-        { humanBone: "hips", property: "translation", times: toFloat32Array([0, 1]), values: toFloat32Array([0, 0, 0, 0.1, 0.2, 0.3]) },
+        {
+          humanBone: "hips",
+          property: "translation",
+          times: toFloat32Array([0, 1]),
+          values: toFloat32Array([0, 0, 0, 0.1, 0.2, 0.3])
+        },
         {
           humanBone: "leftUpperArm",
           property: "quaternion",
@@ -1071,9 +1078,15 @@ function runRawRigParentRestConjugationTest(): void {
   child.quaternion.fromArray(Array.from(rotationTrack.values.slice(4, 8)));
   const actualWorld = child.getWorldQuaternion(new Quaternion());
   const expectedWorld = new Quaternion().fromArray(multiplyQuat(delta, multiplyQuat(parentRestWorld, childRestLocal)));
-  assert.ok(actualWorld.angleTo(expectedWorld) < 1e-5, "raw-rig retarget must match the normalized child world rotation");
+  assert.ok(
+    actualWorld.angleTo(expectedWorld) < 1e-5,
+    "raw-rig retarget must match the normalized child world rotation"
+  );
   const positionTrack = clip.tracks.find((track) => track.name.endsWith(".position"))!;
   const local = new Vector3().fromArray(Array.from(positionTrack.values.slice(3, 6)));
   const world = local.applyQuaternion(new Quaternion().fromArray(parentRestWorld));
-  assert.ok(world.distanceTo(new Vector3(0.1, 0.2, 0.3)) < 1e-5, "raw-rig root translation must be expressed in the parent rest frame");
+  assert.ok(
+    world.distanceTo(new Vector3(0.1, 0.2, 0.3)) < 1e-5,
+    "raw-rig root translation must be expressed in the parent rest frame"
+  );
 }
