@@ -52,6 +52,7 @@ Use `await createWasmAnimationRuntime(skeleton, kernelOptions)` or inject `creat
 - `loop-seam`: `blendLoopSeam` spreads a looping clip's end-to-start mismatch over its final window so captured loops wrap without a snap.
 - `tracks`: generic user-channel tracks, sampling, optimization, and bounded edge triggering.
 - `motion`: offline root-motion extraction and generic motion-track planning; `AnimationRuntime` samples active clip carriers through its retained WASM backend.
+- `waifu-animation/tooling` (subpath export): offline authoring helpers for converters and diagnostic scripts — `extractRawRootMotion` (with its option/result types) and `sampleTrack`. These are TypeScript numeric paths for build-time tooling, not the runtime frame pipeline.
 - `root-motion-authority`: explicit physics-driven, animation-driven, and hybrid root-motion authority contracts, runtime carrier selection from `AnimationRuntime` reports, no-double-apply ownership tokens, and engine-agnostic collision reconciliation.
 - `character-controller`: deterministic, engine-agnostic avatar controller foundation for fixed-step movement intent, facing, gait speed, posture/locomotion phases, jump buffering/coyote timing, world-adapter boundaries, animation-facing parameters/events, and snapshot/restore.
 - `navigation`: renderer/physics-agnostic destination/path/waypoint/corridor, topology sampling/path-planning, traversal-link, and local-avoidance contracts plus deterministic `CharacterPathFollower` output to controller movement/facing intent.

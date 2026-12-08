@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./tooling": {
+      "types": "./dist/tooling.d.ts",
+      "import": "./dist/tooling.js"
     }
   },
   "files": [
@@ -47,6 +51,7 @@
     "dist/skeleton.{d.ts,js}",
     "dist/skinning.{d.ts,js}",
     "dist/three*.{d.ts,js}",
+    "dist/tooling.{d.ts,js}",
     "dist/tracks.{d.ts,js}",
     "dist/validation.{d.ts,js}",
     "dist/value-guards.{d.ts,js}",
