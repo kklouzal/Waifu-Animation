@@ -195,6 +195,12 @@ export type ThreeOverlayFadeOptions = {
   currentWeight: number;
   targetWeight: number;
   deltaSeconds: number;
+  /**
+   * Clip seconds the action advances per real second (its effective time scale; 0 while paused).
+   * The fade-out steps by deltaSeconds * timeScale of clip time, so it follows its curve exactly for
+   * scaled or paused playback. Default 1.
+   */
+  timeScale?: number;
   windowFraction?: number;
   minWindow?: number;
   maxWindow?: number;
@@ -845,8 +851,8 @@ export function calculateThreeOverlayFade(options: ThreeOverlayFadeOptions): Thr
   const fadeWindow = Math.max(fadeOutWindow, 1e-6);
   const smooth = (value: number): number => value * value * (3 - 2 * value);
   const remaining = clamp((duration - time) / fadeWindow, 0, 1);
-  const deltaSeconds = finiteNonNegative(options.deltaSeconds, 0);
-  const previous = smooth(clamp((duration - time + deltaSeconds) / fadeWindow, 0, 1));
+  const timeStep = finiteNonNegative(options.deltaSeconds, 0) * finiteNonNegative(options.timeScale ?? 1, 1);
+  const previous = smooth(clamp((duration - time + timeStep) / fadeWindow, 0, 1));
   const nextWeight = fadingOut
     ? previous > 1e-6
       ? Math.min(currentWeight, currentWeight * (smooth(remaining) / previous))

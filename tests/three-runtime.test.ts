@@ -905,6 +905,32 @@ export async function runThreeRuntimeTests(): Promise<void> {
   // Fade-out follows smoothstep(time left / window): 0.3 s left of 0.42 s, from a full step last frame.
   const fadeOutLeft = 0.3 / 0.42;
   assert.ok(Math.abs(overlayFadeOut.nextWeight - 0.5 * fadeOutLeft * fadeOutLeft * (3 - 2 * fadeOutLeft)) < 1e-6);
+  // Scaled playback: with the action's time scale the fade stays on its curve (paused holds it).
+  let scaledWeight = 0.6;
+  for (let scaledTime = 1.59; scaledTime < 2; scaledTime += 1.1 / 60) {
+    scaledWeight = calculateThreeOverlayFade({
+      time: scaledTime,
+      duration: 2,
+      currentWeight: scaledWeight,
+      targetWeight: 0.8,
+      deltaSeconds: 1 / 60,
+      timeScale: 1.1
+    }).nextWeight;
+    const left = Math.min(1, (2 - scaledTime) / 0.42);
+    assert.ok(Math.abs(scaledWeight - 0.6 * left * left * (3 - 2 * left)) < 1e-9, "time-scaled fade follows its curve");
+  }
+  assert.equal(
+    calculateThreeOverlayFade({
+      time: 1.8,
+      duration: 2,
+      currentWeight: 0.3,
+      targetWeight: 0.8,
+      deltaSeconds: 1 / 60,
+      timeScale: 0
+    }).nextWeight,
+    0.3,
+    "paused overlay holds its fade"
+  );
   const overlayFadeSanitizedBounds = calculateThreeOverlayFade({
     time: 1.7,
     duration: 2,
