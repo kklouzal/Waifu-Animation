@@ -125,7 +125,6 @@ const HUMANOID_DIRECTION_CHILDREN: Readonly<Partial<Record<HumanoidBoneName, rea
       [`${side}Hand`]: [`${side}MiddleProximal`, `${side}IndexProximal`, `${side}RingProximal`],
       [`${side}UpperLeg`]: [`${side}LowerLeg`],
       [`${side}LowerLeg`]: [`${side}Foot`],
-      [`${side}Foot`]: [`${side}Toes`],
       [`${side}ThumbMetacarpal`]: [`${side}ThumbProximal`],
       [`${side}ThumbProximal`]: [`${side}ThumbDistal`]
     });
@@ -162,9 +161,12 @@ export type HumanoidRetargetAlignmentOptions = {
 /**
  * Rest-direction alignment of a target rig to a source skeleton. `offsets[bone]` is the character-space rotation
  * taking the target bone's rest frame onto the source bone's: its rest direction (towards its direction child) onto
- * the source's by the shortest arc, then the hands' knuckle line onto the source's about that axis. A bone without
- * a direction of its own keeps its parent's offset, i.e. its rest pose relative to its
- * parent. Applying a source normalized-humanoid delta `d` as `inverse(offset[parent]) * d * offset[bone]` makes every
+ * the source's by the shortest arc, then the hands' knuckle line onto the source's about that axis. Standing rests share
+ * more than directions: the hips and head are upright and face forward in both, so they keep the identity offset;
+ * the feet stand flat on the floor in both, so only their heading (towards the toes, in the floor plane) is aligned
+ * and the sole keeps the target's rest pitch and roll (footwear, ankle placement), identity without toes. Any other
+ * bone without a direction of its own (toes, distal phalanges, a fingerless hand) keeps its parent's offset, i.e.
+ * its rest pose relative to its parent. Applying a source normalized-humanoid delta `d` as `inverse(offset[parent]) * d * offset[bone]` makes every
  * target bone point where the source bone points, with the source's twist about it.
  */
 export type HumanoidRetargetAlignment = {
@@ -178,6 +180,9 @@ export type HumanoidRetargetAlignment = {
 };
 
 const VRM0_FRAME: Quat = [0, 1, 0, 0];
+
+/** Bones upright and facing forward in every standing rest: the character frame itself. */
+const SHARED_FRAME_BONES: ReadonlySet<HumanoidBoneName> = new Set(["hips", "head"]);
 
 export function createHumanoidRetargetAlignment(
   source: HumanoidRestPositions,
@@ -201,9 +206,11 @@ export function createHumanoidRetargetAlignment(
     const parent = nearestPresentAncestor(bone, targetPositions);
     if (parent) parents[bone] = parent;
     const inherited = parent ? offsets[parent]! : ([0, 0, 0, 1] as Quat);
-    // The hips frame is the character frame both skeletons share (up, facing): it keeps the identity offset.
-    offsets[bone] =
-      bone === "hips" ? [0, 0, 0, 1] : (restDirectionOffset(bone, sourcePositions, targetPositions) ?? inherited);
+    offsets[bone] = SHARED_FRAME_BONES.has(bone)
+      ? [0, 0, 0, 1]
+      : bone === "leftFoot" || bone === "rightFoot"
+        ? footHeadingOffset(bone, sourcePositions, targetPositions)
+        : (restDirectionOffset(bone, sourcePositions, targetPositions) ?? inherited);
   }
   return { offsets, parents, sourceRestPositions: sourcePositions, targetRestPositions: targetPositions };
 }
@@ -292,6 +299,28 @@ function restDirectionOffset(
     dotVec3(targetAcross, sourceAcross)
   );
   return normalizeQuat(multiplyQuat(quatFromAxisAngle(sourceDirection, twist), swing));
+}
+
+/** Rotation about +Y taking the target foot's heading (towards its toes, floor plane) onto the source's. */
+function footHeadingOffset(
+  bone: "leftFoot" | "rightFoot",
+  source: Partial<Record<HumanoidBoneName, Vec3>>,
+  target: Partial<Record<HumanoidBoneName, Vec3>>
+): Quat {
+  const toes = bone === "leftFoot" ? "leftToes" : "rightToes";
+  const heading = (positions: Partial<Record<HumanoidBoneName, Vec3>>) => {
+    const from = positions[bone];
+    const to = positions[toes];
+    return from && to ? perpendicularUnit(subVec3(to, from), [0, 1, 0]) : undefined;
+  };
+  const sourceHeading = heading(source);
+  const targetHeading = heading(target);
+  if (!sourceHeading || !targetHeading) return [0, 0, 0, 1];
+  const yaw = Math.atan2(
+    dotVec3(crossVec3(targetHeading, sourceHeading), [0, 1, 0]),
+    dotVec3(targetHeading, sourceHeading)
+  );
+  return quatFromAxisAngle([0, 1, 0], yaw);
 }
 
 function unitDirection(from: Vec3, to: Vec3): Vec3 | undefined {

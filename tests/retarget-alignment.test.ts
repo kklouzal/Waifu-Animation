@@ -241,10 +241,8 @@ const DIRECTION_PAIRS: readonly [string, string, string][] = [
   ["rightLowerArm", "rightHand", "rightHand"],
   ["leftUpperLeg", "leftLowerLeg", "leftLowerLeg"],
   ["leftLowerLeg", "leftFoot", "leftFoot"],
-  ["leftFoot", "leftToes", "leftToes"],
   ["rightUpperLeg", "rightLowerLeg", "rightLowerLeg"],
-  ["rightLowerLeg", "rightFoot", "rightFoot"],
-  ["rightFoot", "rightToes", "rightToes"]
+  ["rightLowerLeg", "rightFoot", "rightFoot"]
 ];
 
 function directionErrors(
@@ -345,7 +343,45 @@ export function runRetargetAlignmentTests(): void {
 
   // Bones without a direction of their own keep their parent's offset; the hips stay in the shared character frame.
   assert.deepEqual(alignment.offsets.hips, [0, 0, 0, 1], "the hips offset is identity");
-  assert.deepEqual(alignment.offsets.head, alignment.offsets.neck, "the head keeps its rest relative to the neck");
+  assert.deepEqual(alignment.offsets.head, [0, 0, 0, 1], "the head keeps the shared upright, forward-facing frame");
+  assert.deepEqual(
+    alignment.offsets.leftToes,
+    alignment.offsets.leftFoot,
+    "the toes keep their rest relative to the foot"
+  );
+  // The feet take the source's heading in the floor plane and keep their own sole pitch and roll.
+  const footOffset = alignment.offsets.leftFoot!;
+  assert.ok(
+    Math.abs(footOffset[0]) < 1e-12 && Math.abs(footOffset[2]) < 1e-12,
+    "the foot offset is a pure turn about +Y"
+  );
+  const heading = (positions: Record<string, Vec3 | undefined>) => {
+    const toes = sub(positions.leftToes!, positions.leftFoot!);
+    return Math.atan2(toes[0], toes[2]);
+  };
+  assert.ok(
+    Math.abs(heading(alignedHumanoidRestPositions(alignment)) - heading(source)) < 1e-9,
+    "the aligned rest foot heads where the source foot heads"
+  );
+  const pitch = (positions: Record<string, Vec3 | undefined>) => {
+    const toes = sub(positions.leftToes!, positions.leftFoot!);
+    return Math.atan2(-toes[1], Math.hypot(toes[0], toes[2]));
+  };
+  const alignedRestPositions = alignedHumanoidRestPositions(alignment);
+  const alignedFootPitch = Math.atan2(
+    -(alignedRestPositions.leftToes![1] - alignedRestPositions.leftFoot![1]),
+    Math.hypot(
+      alignedRestPositions.leftToes![0] - alignedRestPositions.leftFoot![0],
+      alignedRestPositions.leftToes![2] - alignedRestPositions.leftFoot![2]
+    )
+  );
+  assert.ok(Math.abs(alignedFootPitch - pitch(target)) < 1e-9, "the aligned rest foot keeps the target's sole pitch");
+  const toeless = Object.fromEntries(Object.entries(target).filter(([bone]) => !bone.endsWith("Toes")));
+  assert.deepEqual(
+    createHumanoidRetargetAlignment(source, toeless).offsets.leftFoot,
+    [0, 0, 0, 1],
+    "a toeless foot keeps its rest frame"
+  );
   assert.deepEqual(
     alignment.offsets.rightHand,
     alignment.offsets.rightLowerArm,
