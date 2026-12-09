@@ -355,7 +355,7 @@ export function runRetargetAlignmentTests(): void {
   assert.equal(alignment.offsets.upperChest, undefined, "bones the target lacks get no offset");
 
   // The aligned rest pose of the target takes the source's rest directions, bone lengths kept.
-  const alignedRest = alignedHumanoidRestPositions(alignment, target);
+  const alignedRest = alignedHumanoidRestPositions(alignment);
   const restDirection = (positions: Record<string, Vec3 | undefined>, from: string, to: string) =>
     sub(positions[to]!, positions[from]!);
   assert.ok(

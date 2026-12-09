@@ -569,9 +569,13 @@ function retargetNormalizedHumanoidDeltaTrackValues(
   alignment: [Quat, Quat] | null
 ): { values: number[]; invalidSamples: number } {
   const adaptedValues = adaptNormalizedHumanoidRotationValuesForTargetVrmMetaVersion(values, targetVrmMetaVersion);
-  const targetRest = targetRestQuaternion ? cloneNormalizedQuat(targetRestQuaternion) : null;
-  const parentRest = targetParentRestWorldQuaternion ? cloneNormalizedQuat(targetParentRestWorldQuaternion) : null;
-  const parentRestInverse = parentRest ? invertQuat(parentRest) : null;
+  const identity: Quat = [0, 0, 0, 1];
+  const parentRest = targetParentRestWorldQuaternion ? cloneNormalizedQuat(targetParentRestWorldQuaternion) : identity;
+  const targetRest = targetRestQuaternion ? cloneNormalizedQuat(targetRestQuaternion) : identity;
+  // local = P^-1 * (inverse(parent offset) * delta * offset) * P * rest: the world-aligned, aligned delta expressed in
+  // the parent's rest frame, applied over the bone's rest. The constant factors are folded once per track.
+  const pre = normalizeQuat(multiplyQuat(invertQuat(parentRest), alignment ? alignment[0] : identity));
+  const post = normalizeQuat(multiplyQuat(multiplyQuat(alignment ? alignment[1] : identity, parentRest), targetRest));
   const output: number[] = [];
   let invalidSamples = 0;
   let previous: Quat | null = null;
@@ -583,17 +587,7 @@ function retargetNormalizedHumanoidDeltaTrackValues(
       adaptedValues[offset + 3] ?? 1
     ];
     if (isMalformedThreeQuaternion(raw)) invalidSamples += 1;
-    const sourceDelta: Quat = normalizeQuat(raw);
-    // Rest-direction alignment: inverse(parent offset) * delta * offset, in the target's delta frame.
-    const worldDelta: Quat = alignment
-      ? normalizeQuat(multiplyQuat(multiplyQuat(alignment[0], sourceDelta), alignment[1]))
-      : sourceDelta;
-    // Express the world-aligned delta in the parent's rest frame: P^-1 * delta * P.
-    const delta: Quat =
-      parentRest && parentRestInverse
-        ? normalizeQuat(multiplyQuat(multiplyQuat(parentRestInverse, worldDelta), parentRest))
-        : worldDelta;
-    const retargeted: Quat = targetRest ? multiplyQuat(delta, targetRest) : delta;
+    const retargeted = normalizeQuat(multiplyQuat(multiplyQuat(pre, normalizeQuat(raw)), post));
     const continuous: Quat = previous ? ensureShortestQuat(previous, retargeted) : retargeted;
     output.push(...continuous);
     previous = continuous;

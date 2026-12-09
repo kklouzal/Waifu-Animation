@@ -176,8 +176,10 @@ export type HumanoidRetargetAlignment = {
   readonly offsets: Readonly<Partial<Record<HumanoidBoneName, Quat>>>;
   /** Nearest ancestor present in the target, per target bone (absent for the hips or a rootless bone). */
   readonly parents: Readonly<Partial<Record<HumanoidBoneName, HumanoidBoneName>>>;
-  /** Source rest positions in the target's delta frame (for diagnostics and aligned rest poses). */
+  /** Source rest positions in the target's delta frame. */
   readonly sourceRestPositions: Readonly<Partial<Record<HumanoidBoneName, Vec3>>>;
+  /** Target rest positions the offsets were computed from. */
+  readonly targetRestPositions: Readonly<Partial<Record<HumanoidBoneName, Vec3>>>;
 };
 
 const VRM0_FRAME: Quat = [0, 1, 0, 0];
@@ -209,7 +211,7 @@ export function createHumanoidRetargetAlignment(
       ? [0, 0, 0, 1]
       : (restDirectionOffset(bone, sourcePositions, targetPositions) ?? inherited);
   }
-  return { offsets, parents, sourceRestPositions: sourcePositions };
+  return { offsets, parents, sourceRestPositions: sourcePositions, targetRestPositions: targetPositions };
 }
 
 /**
@@ -217,22 +219,21 @@ export function createHumanoidRetargetAlignment(
  * the target looks like when the source stands in its rest pose. Root (hips) position unchanged.
  */
 export function alignedHumanoidRestPositions(
-  alignment: HumanoidRetargetAlignment,
-  target: HumanoidRestPositions
+  alignment: HumanoidRetargetAlignment
 ): Partial<Record<HumanoidBoneName, Vec3>> {
+  const target = alignment.targetRestPositions;
   const posed: Partial<Record<HumanoidBoneName, Vec3>> = {};
   for (const bone of VRM_HUMANOID_BONES) {
-    const position = readRestPosition(target, bone, "target");
+    const position = target[bone];
     if (!position) continue;
     const parent = alignment.parents[bone];
-    const parentRest = parent ? readRestPosition(target, parent, "target") : undefined;
-    if (!parent || !parentRest || !posed[parent]) {
+    if (!parent) {
       posed[bone] = position;
       continue;
     }
-    const offset = alignment.offsets[parent] ?? ([0, 0, 0, 1] as Quat);
-    const moved = rotateVec3ByQuat(offset, subVec3(position, parentRest));
-    posed[bone] = [posed[parent][0] + moved[0], posed[parent][1] + moved[1], posed[parent][2] + moved[2]];
+    const moved = rotateVec3ByQuat(alignment.offsets[parent]!, subVec3(position, target[parent]!));
+    const from = posed[parent]!;
+    posed[bone] = [from[0] + moved[0], from[1] + moved[1], from[2] + moved[2]];
   }
   return posed;
 }
