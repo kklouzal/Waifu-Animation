@@ -108,7 +108,7 @@ export const HUMANOID_BONE_PARENTS: Readonly<Partial<Record<HumanoidBoneName, Hu
 /**
  * The bone whose rest position, seen from a bone, gives that bone's rest direction, in order of preference (the
  * first one both skeletons have). Bones without an entry (hips, head, eyes, jaw, toes, distal phalanges) have no
- * direction of their own.
+ * direction of their own; the feet align their heading only (footHeadingOffset).
  */
 const HUMANOID_DIRECTION_CHILDREN: Readonly<Partial<Record<HumanoidBoneName, readonly HumanoidBoneName[]>>> = (() => {
   const children: Partial<Record<HumanoidBoneName, readonly HumanoidBoneName[]>> = {
@@ -166,8 +166,9 @@ export type HumanoidRetargetAlignmentOptions = {
  * the feet stand flat on the floor in both, so only their heading (towards the toes, in the floor plane) is aligned
  * and the sole keeps the target's rest pitch and roll (footwear, ankle placement), identity without toes. Any other
  * bone without a direction of its own (toes, distal phalanges, a fingerless hand) keeps its parent's offset, i.e.
- * its rest pose relative to its parent. Applying a source normalized-humanoid delta `d` as `inverse(offset[parent]) * d * offset[bone]` makes every
- * target bone point where the source bone points, with the source's twist about it.
+ * its rest pose relative to its parent. Applying a source normalized-humanoid delta `d` as
+ * `inverse(offset[parent]) * d * offset[bone]` makes every other bone point where the source bone points, with the
+ * source's twist about it.
  */
 export type HumanoidRetargetAlignment = {
   readonly offsets: Readonly<Partial<Record<HumanoidBoneName, Quat>>>;
