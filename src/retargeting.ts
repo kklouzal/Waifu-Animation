@@ -7,15 +7,20 @@ import {
   invertQuat,
   lengthVec3,
   composeMat4,
+  crossVec3,
+  dotVec3,
   multiplyMat4,
   multiplyQuat,
   normalizeQuat,
   normalizeVec3,
+  quatFromAxisAngle,
+  quatFromUnitVectors,
   rotateVec3ByQuat,
+  scaleVec3,
   subVec3
 } from "./math.js";
 import type { AnimationClip } from "./clip-types.js";
-import { type HumanoidBoneName, type Skeleton, resolveHumanoidIndex } from "./skeleton.js";
+import { type HumanoidBoneName, type Skeleton, VRM_HUMANOID_BONES, resolveHumanoidIndex } from "./skeleton.js";
 
 export { isHumanoidBoneName } from "./skeleton.js";
 
@@ -62,6 +67,247 @@ const DIAGNOSTIC_CHILD_BONES: Partial<Record<HumanoidBoneName, HumanoidBoneName>
 };
 
 const DIAGNOSTIC_BONES = Object.keys(DIAGNOSTIC_CHILD_BONES) as HumanoidBoneName[];
+
+/** Parent of each humanoid bone in the VRM humanoid hierarchy (optional bones included). */
+export const HUMANOID_BONE_PARENTS: Readonly<Partial<Record<HumanoidBoneName, HumanoidBoneName>>> = (() => {
+  const parents: Partial<Record<HumanoidBoneName, HumanoidBoneName>> = {
+    spine: "hips",
+    chest: "spine",
+    upperChest: "chest",
+    neck: "upperChest",
+    head: "neck",
+    leftEye: "head",
+    rightEye: "head",
+    jaw: "head"
+  };
+  for (const side of ["left", "right"] as const) {
+    Object.assign(parents, {
+      [`${side}Shoulder`]: "upperChest",
+      [`${side}UpperArm`]: `${side}Shoulder`,
+      [`${side}LowerArm`]: `${side}UpperArm`,
+      [`${side}Hand`]: `${side}LowerArm`,
+      [`${side}UpperLeg`]: "hips",
+      [`${side}LowerLeg`]: `${side}UpperLeg`,
+      [`${side}Foot`]: `${side}LowerLeg`,
+      [`${side}Toes`]: `${side}Foot`,
+      [`${side}ThumbMetacarpal`]: `${side}Hand`,
+      [`${side}ThumbProximal`]: `${side}ThumbMetacarpal`,
+      [`${side}ThumbDistal`]: `${side}ThumbProximal`
+    });
+    for (const finger of ["Index", "Middle", "Ring", "Little"]) {
+      Object.assign(parents, {
+        [`${side}${finger}Proximal`]: `${side}Hand`,
+        [`${side}${finger}Intermediate`]: `${side}${finger}Proximal`,
+        [`${side}${finger}Distal`]: `${side}${finger}Intermediate`
+      });
+    }
+  }
+  return parents;
+})();
+
+/**
+ * The bone whose rest position, seen from a bone, gives that bone's rest direction, in order of preference (the
+ * first one both skeletons have). Bones without an entry (hips, head, eyes, jaw, toes, distal phalanges) have no
+ * direction of their own.
+ */
+const HUMANOID_DIRECTION_CHILDREN: Readonly<Partial<Record<HumanoidBoneName, readonly HumanoidBoneName[]>>> = (() => {
+  const children: Partial<Record<HumanoidBoneName, readonly HumanoidBoneName[]>> = {
+    spine: ["chest", "upperChest", "neck"],
+    chest: ["upperChest", "neck"],
+    upperChest: ["neck"],
+    neck: ["head"]
+  };
+  for (const side of ["left", "right"] as const) {
+    Object.assign(children, {
+      [`${side}Shoulder`]: [`${side}UpperArm`],
+      [`${side}UpperArm`]: [`${side}LowerArm`],
+      [`${side}LowerArm`]: [`${side}Hand`],
+      [`${side}Hand`]: [`${side}MiddleProximal`, `${side}IndexProximal`, `${side}RingProximal`],
+      [`${side}UpperLeg`]: [`${side}LowerLeg`],
+      [`${side}LowerLeg`]: [`${side}Foot`],
+      [`${side}Foot`]: [`${side}Toes`],
+      [`${side}ThumbMetacarpal`]: [`${side}ThumbProximal`],
+      [`${side}ThumbProximal`]: [`${side}ThumbDistal`]
+    });
+    for (const finger of ["Index", "Middle", "Ring", "Little"]) {
+      Object.assign(children, {
+        [`${side}${finger}Proximal`]: [`${side}${finger}Intermediate`],
+        [`${side}${finger}Intermediate`]: [`${side}${finger}Distal`]
+      });
+    }
+  }
+  return children;
+})();
+
+/** Twist reference across a bone (the palm's knuckle line), aligned about the bone axis after its swing. */
+const HUMANOID_TWIST_REFERENCES: Readonly<
+  Partial<Record<HumanoidBoneName, readonly [HumanoidBoneName, HumanoidBoneName]>>
+> = {
+  leftHand: ["leftIndexProximal", "leftLittleProximal"],
+  rightHand: ["rightIndexProximal", "rightLittleProximal"]
+};
+
+/** Rest positions of humanoid bones in one character frame (any unit; +Y up, the character facing +Z). */
+export type HumanoidRestPositions = Partial<Record<HumanoidBoneName, ArrayLike<number>>>;
+
+export type HumanoidRetargetAlignmentOptions = {
+  /**
+   * Rotation from the source character frame into the target's delta frame. VRM 0.x targets face -Z, and their
+   * normalized-humanoid deltas are adapted by a half turn about +Y (see createThreeAnimationClip); pass
+   * `targetVrmMetaVersion: "0"` for that, or nothing for targets that face +Z.
+   */
+  targetVrmMetaVersion?: string;
+  /**
+   * Bones kept in the target's own rest frame (offset identity) instead of taking the source bone's rest direction.
+   * The hips always are: the character frame (up, facing) is the one both skeletons share.
+   */
+  restFrameBones?: readonly HumanoidBoneName[];
+};
+
+/**
+ * Rest-direction alignment of a target rig to a source skeleton. `offsets[bone]` is the character-space rotation
+ * taking the target bone's rest frame onto the source bone's: its rest direction (towards its direction child) onto
+ * the source's by the shortest arc, then the hands' knuckle line onto the source's about that axis. A bone without
+ * a direction of its own (or a target rest frame bone) keeps its parent's offset, i.e. its rest pose relative to its
+ * parent. Applying a source normalized-humanoid delta `d` as `inverse(offset[parent]) * d * offset[bone]` makes every
+ * target bone point where the source bone points, with the source's twist about it.
+ */
+export type HumanoidRetargetAlignment = {
+  readonly offsets: Readonly<Partial<Record<HumanoidBoneName, Quat>>>;
+  /** Nearest ancestor present in the target, per target bone (absent for the hips or a rootless bone). */
+  readonly parents: Readonly<Partial<Record<HumanoidBoneName, HumanoidBoneName>>>;
+  /** Source rest positions in the target's delta frame (for diagnostics and aligned rest poses). */
+  readonly sourceRestPositions: Readonly<Partial<Record<HumanoidBoneName, Vec3>>>;
+};
+
+const VRM0_FRAME: Quat = [0, 1, 0, 0];
+
+export function createHumanoidRetargetAlignment(
+  source: HumanoidRestPositions,
+  target: HumanoidRestPositions,
+  options: HumanoidRetargetAlignmentOptions = {}
+): HumanoidRetargetAlignment {
+  const frame = options.targetVrmMetaVersion === "0" ? VRM0_FRAME : null;
+  const sourcePositions: Partial<Record<HumanoidBoneName, Vec3>> = {};
+  const targetPositions: Partial<Record<HumanoidBoneName, Vec3>> = {};
+  for (const bone of VRM_HUMANOID_BONES) {
+    const sourcePosition = readRestPosition(source, bone, "source");
+    if (sourcePosition) sourcePositions[bone] = frame ? rotateVec3ByQuat(frame, sourcePosition) : sourcePosition;
+    const targetPosition = readRestPosition(target, bone, "target");
+    if (targetPosition) targetPositions[bone] = targetPosition;
+  }
+  const restFrameBones = new Set<HumanoidBoneName>(["hips", ...(options.restFrameBones ?? [])]);
+  const offsets: Partial<Record<HumanoidBoneName, Quat>> = {};
+  const parents: Partial<Record<HumanoidBoneName, HumanoidBoneName>> = {};
+  // VRM_HUMANOID_BONES lists every parent before its children.
+  for (const bone of VRM_HUMANOID_BONES) {
+    if (!targetPositions[bone]) continue;
+    const parent = nearestPresentAncestor(bone, targetPositions);
+    if (parent) parents[bone] = parent;
+    const inherited = parent ? offsets[parent]! : ([0, 0, 0, 1] as Quat);
+    offsets[bone] = restFrameBones.has(bone)
+      ? [0, 0, 0, 1]
+      : (restDirectionOffset(bone, sourcePositions, targetPositions) ?? inherited);
+  }
+  return { offsets, parents, sourceRestPositions: sourcePositions };
+}
+
+/**
+ * Target rest positions posed by the alignment (every bone in its source rest direction, bone lengths kept): what
+ * the target looks like when the source stands in its rest pose. Root (hips) position unchanged.
+ */
+export function alignedHumanoidRestPositions(
+  alignment: HumanoidRetargetAlignment,
+  target: HumanoidRestPositions
+): Partial<Record<HumanoidBoneName, Vec3>> {
+  const posed: Partial<Record<HumanoidBoneName, Vec3>> = {};
+  for (const bone of VRM_HUMANOID_BONES) {
+    const position = readRestPosition(target, bone, "target");
+    if (!position) continue;
+    const parent = alignment.parents[bone];
+    const parentRest = parent ? readRestPosition(target, parent, "target") : undefined;
+    if (!parent || !parentRest || !posed[parent]) {
+      posed[bone] = position;
+      continue;
+    }
+    const offset = alignment.offsets[parent] ?? ([0, 0, 0, 1] as Quat);
+    const moved = rotateVec3ByQuat(offset, subVec3(position, parentRest));
+    posed[bone] = [posed[parent][0] + moved[0], posed[parent][1] + moved[1], posed[parent][2] + moved[2]];
+  }
+  return posed;
+}
+
+/**
+ * `[inverse(offset[parent]), offset[bone]]` for an aligned target bone: a source normalized-humanoid delta `d` becomes
+ * `first * d * second`. Null for a bone the alignment does not cover (absent from the target).
+ */
+export function humanoidRetargetAlignmentFactors(
+  alignment: HumanoidRetargetAlignment,
+  humanBone: string
+): [Quat, Quat] | null {
+  const offset = alignment.offsets[humanBone as HumanoidBoneName];
+  if (!offset) return null;
+  const parent = alignment.parents[humanBone as HumanoidBoneName];
+  const parentOffset = parent ? alignment.offsets[parent] : undefined;
+  return [parentOffset ? invertQuat(parentOffset) : [0, 0, 0, 1], offset];
+}
+
+function readRestPosition(positions: HumanoidRestPositions, bone: HumanoidBoneName, label: string): Vec3 | undefined {
+  const value = positions[bone];
+  if (!value) return undefined;
+  const position: Vec3 = [Number(value[0]), Number(value[1]), Number(value[2])];
+  if (value.length !== 3 || !position.every(Number.isFinite)) {
+    throw new Error(`${label} rest position of ${bone} is not a finite 3-vector`);
+  }
+  return position;
+}
+
+function nearestPresentAncestor(
+  bone: HumanoidBoneName,
+  present: Partial<Record<HumanoidBoneName, Vec3>>
+): HumanoidBoneName | undefined {
+  for (let parent = HUMANOID_BONE_PARENTS[bone]; parent; parent = HUMANOID_BONE_PARENTS[parent]) {
+    if (present[parent]) return parent;
+  }
+  return undefined;
+}
+
+function restDirectionOffset(
+  bone: HumanoidBoneName,
+  source: Partial<Record<HumanoidBoneName, Vec3>>,
+  target: Partial<Record<HumanoidBoneName, Vec3>>
+): Quat | undefined {
+  const child = HUMANOID_DIRECTION_CHILDREN[bone]?.find((candidate) => source[candidate] && target[candidate]);
+  const sourceDirection = child && source[bone] ? unitDirection(source[bone], source[child]!) : undefined;
+  const targetDirection = child && target[bone] ? unitDirection(target[bone], target[child]!) : undefined;
+  if (!sourceDirection || !targetDirection) return undefined;
+  if (dotVec3(sourceDirection, targetDirection) < -0.999) {
+    throw new Error(`${bone} rest direction opposes the source's; the humanoid mapping is likely wrong`);
+  }
+  const swing = quatFromUnitVectors(targetDirection, sourceDirection);
+  const reference = HUMANOID_TWIST_REFERENCES[bone];
+  if (!reference) return swing;
+  const [from, to] = reference;
+  if (!source[from] || !source[to] || !target[from] || !target[to]) return swing;
+  const sourceAcross = perpendicularUnit(subVec3(source[to], source[from]), sourceDirection);
+  const targetAcross = perpendicularUnit(rotateVec3ByQuat(swing, subVec3(target[to], target[from])), sourceDirection);
+  if (!sourceAcross || !targetAcross) return swing;
+  const twist = Math.atan2(
+    dotVec3(crossVec3(targetAcross, sourceAcross), sourceDirection),
+    dotVec3(targetAcross, sourceAcross)
+  );
+  return normalizeQuat(multiplyQuat(quatFromAxisAngle(sourceDirection, twist), swing));
+}
+
+function unitDirection(from: Vec3, to: Vec3): Vec3 | undefined {
+  const direction = subVec3(to, from);
+  return lengthVec3(direction) > EPSILON ? normalizeVec3(direction) : undefined;
+}
+
+function perpendicularUnit(value: Vec3, axis: Vec3): Vec3 | undefined {
+  const perpendicular = subVec3(value, scaleVec3(axis, dotVec3(value, axis)));
+  return lengthVec3(perpendicular) > EPSILON ? normalizeVec3(perpendicular) : undefined;
+}
 
 export function normalizedHumanoidDeltaFromSourceLocalSample(
   parentWorldRest: Quat,

@@ -8,6 +8,7 @@ import { runLoopSeamTests } from "./loop-seam.test.js";
 import { runInteractionCoordinatorTests } from "./interactions.test.js";
 import { runNavigationWorldCoordinatorTests } from "./navigation-world-coordinator.test.js";
 import { runRootMotionAuthorityTests } from "./root-motion-authority.test.js";
+import { runRetargetAlignmentTests } from "./retarget-alignment.test.js";
 import { runRetargetingIkFacialTests } from "./retargeting-ik-facial.test.js";
 import { runThreeRuntimeTests } from "./three-runtime.test.js";
 import { runWasmKernelContractTests } from "./wasm-kernel-contract.test.js";
@@ -24,6 +25,7 @@ await runWasmKernelContractTests();
 await runCoreDataTests();
 await runMotionRuntimeTests();
 await runRetargetingIkFacialTests();
+runRetargetAlignmentTests();
 await runThreeRuntimeTests();
 
 console.log("waifu-animation tests passed");

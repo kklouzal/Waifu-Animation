@@ -58,7 +58,11 @@ import {
   type TrackMaskPolicy,
   trackNameMatchesRule
 } from "./masks.js";
-import { retargetQuaternionTrackValues } from "./retargeting.js";
+import {
+  type HumanoidRetargetAlignment,
+  humanoidRetargetAlignmentFactors,
+  retargetQuaternionTrackValues
+} from "./retargeting.js";
 import { isResidualRootCarrier, isRootMotionPolicy, isVerticalTransitionRootCarrier } from "./manifest-clip-helpers.js";
 
 export * from "./three-geometry.js";
@@ -83,44 +87,62 @@ export type ThreeAnimationClipOptions = {
    * are rotated by `P^-1`. Omitted or identity leaves normalized rigs unchanged.
    */
   targetParentRestWorldQuaternion?: (humanBone: string, bone: Object3D) => ArrayLike<number> | null | undefined;
+  /**
+   * Rest-direction alignment of the target to the clip's source skeleton (createHumanoidRetargetAlignment, computed
+   * once per target and source skeleton). normalized-humanoid-delta rotations then make each target bone point where
+   * the source bone points instead of repeating the source's motion from the target's own rest pose. Contract: a
+   * bone with an offset of its own that no clip drives keeps its rest relative to its parent, so its animated
+   * descendants are off by the difference of the two offsets; converted clips drive every mapped bone.
+   */
+  retargetAlignment?: HumanoidRetargetAlignment;
   logger?: Pick<Console, "warn">;
   minimumDuration?: number;
 };
 
 /**
- * Optional spine bones whose humanoid parent has no other humanoid child. A rig without one (a three-bone
- * spine has no upperChest) would drop that bone's rotation and bend everything above it less than the source.
- * normalized-humanoid-delta rotations are world-aligned (world delta = parent world delta * delta), so the
- * missing bone's delta composes exactly onto its parent's: every descendant keeps its source direction.
+ * Optional humanoid bones a rig may lack, and the bone their rotation folds onto. normalized-humanoid-delta rotations
+ * are world-aligned (world delta = parent world delta * delta), so a missing bone's delta composes exactly onto the
+ * next bone of its chain and every descendant keeps its source direction; a rig without it would otherwise drop that
+ * rotation (a three-bone spine without upperChest bends the neck and head less than the source). A spine bone folds
+ * onto its parent, which has no other humanoid child; the neck and shoulders fold onto their only child, as their
+ * parent also carries the other limbs.
  */
-const SPINE_FOLD_PARENT: Readonly<Record<string, string>> = { upperChest: "chest", chest: "spine" };
+const MISSING_BONE_FOLDS: readonly { missing: string; onto: string; ontoChild: boolean }[] = [
+  { missing: "upperChest", onto: "chest", ontoChild: false },
+  { missing: "chest", onto: "spine", ontoChild: false },
+  { missing: "neck", onto: "head", ontoChild: true },
+  { missing: "leftShoulder", onto: "leftUpperArm", ontoChild: true },
+  { missing: "rightShoulder", onto: "rightUpperArm", ontoChild: true }
+];
 
-function foldMissingSpineDeltas(tracks: readonly AnimationTrack[], resolveBone: ThreeBoneResolver): AnimationTrack[] {
+function foldMissingBoneDeltas(tracks: readonly AnimationTrack[], resolveBone: ThreeBoneResolver): AnimationTrack[] {
   let result = [...tracks];
-  for (const missing of ["upperChest", "chest"]) {
-    const parent = SPINE_FOLD_PARENT[missing]!;
+  for (const { missing, onto, ontoChild } of MISSING_BONE_FOLDS) {
     const isDelta = (track: AnimationTrack, bone: string) =>
       track.humanBone === bone &&
       normalizedTrackProperty(track.property) === "rotation" &&
       track.rotationSpace === "normalized-humanoid-delta";
-    const child = result.find((track) => isDelta(track, missing));
-    if (!child || resolveBone(missing) || !resolveBone(parent)) continue;
-    const base = result.find((track) => isDelta(track, parent));
-    const times = Array.from(new Set([...(base ? Array.from(base.times) : []), ...Array.from(child.times)])).sort(
+    const folded = result.find((track) => isDelta(track, missing));
+    if (!folded || resolveBone(missing) || !resolveBone(onto)) continue;
+    const base = result.find((track) => isDelta(track, onto));
+    const times = Array.from(new Set([...(base ? Array.from(base.times) : []), ...Array.from(folded.times)])).sort(
       (a, b) => a - b
     );
     const values: number[] = [];
     for (const time of times) {
-      const parentDelta = (base ? sampleTrack(base, time) : [0, 0, 0, 1]) as Quat;
-      values.push(...normalizeQuat(multiplyQuat(parentDelta, sampleTrack(child, time) as Quat)));
+      const ontoDelta = (base ? sampleTrack(base, time) : [0, 0, 0, 1]) as Quat;
+      const foldedDelta = sampleTrack(folded, time) as Quat;
+      values.push(
+        ...normalizeQuat(ontoChild ? multiplyQuat(foldedDelta, ontoDelta) : multiplyQuat(ontoDelta, foldedDelta))
+      );
     }
-    const folded: AnimationTrack = {
-      ...(base ?? child),
-      humanBone: parent,
+    const merged: AnimationTrack = {
+      ...(base ?? folded),
+      humanBone: onto,
       times: Float32Array.from(times),
       values: Float32Array.from(values)
     };
-    result = result.filter((track) => track !== child && track !== base).concat(folded);
+    result = result.filter((track) => track !== folded && track !== base).concat(merged);
   }
   return result;
 }
@@ -411,7 +433,7 @@ export function createThreeAnimationClip(clip: AnimationClip, options: ThreeAnim
   const clipUsesNormalizedHumanoidDeltas = clip.tracks.some(
     (track) => track.rotationSpace === "normalized-humanoid-delta"
   );
-  const tracks = foldMissingSpineDeltas(clip.tracks, options.resolveBone).flatMap((track) => {
+  const tracks = foldMissingBoneDeltas(clip.tracks, options.resolveBone).flatMap((track) => {
     const boneName = track.humanBone ?? track.joint;
     if (!boneName) return [];
     const property = normalizedTrackProperty(track.property);
@@ -444,7 +466,10 @@ export function createThreeAnimationClip(clip: AnimationClip, options: ThreeAnim
               sampleWindow.values,
               targetRestQuaternion,
               options.targetVrmMetaVersion,
-              options.targetParentRestWorldQuaternion?.(String(boneName), bone)
+              options.targetParentRestWorldQuaternion?.(String(boneName), bone),
+              options.retargetAlignment
+                ? humanoidRetargetAlignmentFactors(options.retargetAlignment, String(boneName))
+                : null
             )
           : retargetQuaternionTrackValues(
               sampleWindow.values,
@@ -540,7 +565,8 @@ function retargetNormalizedHumanoidDeltaTrackValues(
   values: ArrayLike<number>,
   targetRestQuaternion: ArrayLike<number> | null | undefined,
   targetVrmMetaVersion: string | undefined,
-  targetParentRestWorldQuaternion?: ArrayLike<number> | null
+  targetParentRestWorldQuaternion: ArrayLike<number> | null | undefined,
+  alignment: [Quat, Quat] | null
 ): { values: number[]; invalidSamples: number } {
   const adaptedValues = adaptNormalizedHumanoidRotationValuesForTargetVrmMetaVersion(values, targetVrmMetaVersion);
   const targetRest = targetRestQuaternion ? cloneNormalizedQuat(targetRestQuaternion) : null;
@@ -557,7 +583,11 @@ function retargetNormalizedHumanoidDeltaTrackValues(
       adaptedValues[offset + 3] ?? 1
     ];
     if (isMalformedThreeQuaternion(raw)) invalidSamples += 1;
-    const worldDelta: Quat = normalizeQuat(raw);
+    const sourceDelta: Quat = normalizeQuat(raw);
+    // Rest-direction alignment: inverse(parent offset) * delta * offset, in the target's delta frame.
+    const worldDelta: Quat = alignment
+      ? normalizeQuat(multiplyQuat(multiplyQuat(alignment[0], sourceDelta), alignment[1]))
+      : sourceDelta;
     // Express the world-aligned delta in the parent's rest frame: P^-1 * delta * P.
     const delta: Quat =
       parentRest && parentRestInverse
