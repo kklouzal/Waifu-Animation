@@ -87,6 +87,44 @@ export type ThreeAnimationClipOptions = {
   minimumDuration?: number;
 };
 
+/**
+ * Optional spine bones whose humanoid parent has no other humanoid child. A rig without one (a three-bone
+ * spine has no upperChest) would drop that bone's rotation and bend everything above it less than the source.
+ * normalized-humanoid-delta rotations are world-aligned (world delta = parent world delta * delta), so the
+ * missing bone's delta composes exactly onto its parent's: every descendant keeps its source direction.
+ */
+const SPINE_FOLD_PARENT: Readonly<Record<string, string>> = { upperChest: "chest", chest: "spine" };
+
+function foldMissingSpineDeltas(tracks: readonly AnimationTrack[], resolveBone: ThreeBoneResolver): AnimationTrack[] {
+  let result = [...tracks];
+  for (const missing of ["upperChest", "chest"]) {
+    const parent = SPINE_FOLD_PARENT[missing]!;
+    const isDelta = (track: AnimationTrack, bone: string) =>
+      track.humanBone === bone &&
+      normalizedTrackProperty(track.property) === "rotation" &&
+      track.rotationSpace === "normalized-humanoid-delta";
+    const child = result.find((track) => isDelta(track, missing));
+    if (!child || resolveBone(missing) || !resolveBone(parent)) continue;
+    const base = result.find((track) => isDelta(track, parent));
+    const times = Array.from(new Set([...(base ? Array.from(base.times) : []), ...Array.from(child.times)])).sort(
+      (a, b) => a - b
+    );
+    const values: number[] = [];
+    for (const time of times) {
+      const parentDelta = (base ? sampleTrack(base, time) : [0, 0, 0, 1]) as Quat;
+      values.push(...normalizeQuat(multiplyQuat(parentDelta, sampleTrack(child, time) as Quat)));
+    }
+    const folded: AnimationTrack = {
+      ...(base ?? child),
+      humanBone: parent,
+      times: Float32Array.from(times),
+      values: Float32Array.from(values)
+    };
+    result = result.filter((track) => track !== child && track !== base).concat(folded);
+  }
+  return result;
+}
+
 export function adaptNormalizedHumanoidRotationValuesForTargetVrmMetaVersion(
   values: ArrayLike<number>,
   targetVrmMetaVersion: string | undefined
@@ -373,7 +411,7 @@ export function createThreeAnimationClip(clip: AnimationClip, options: ThreeAnim
   const clipUsesNormalizedHumanoidDeltas = clip.tracks.some(
     (track) => track.rotationSpace === "normalized-humanoid-delta"
   );
-  const tracks = clip.tracks.flatMap((track) => {
+  const tracks = foldMissingSpineDeltas(clip.tracks, options.resolveBone).flatMap((track) => {
     const boneName = track.humanBone ?? track.joint;
     if (!boneName) return [];
     const property = normalizedTrackProperty(track.property);

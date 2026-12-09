@@ -131,6 +131,57 @@ export async function runThreeRuntimeTests(): Promise<void> {
     canonicalVrm0ActualValues.every((value, index) => Math.abs(value - pixivOfficialVrm0Rule[index]!) < 1e-6),
     "Three binding should adapt canonical normalized-delta tracks for VRM0 targets without rebaking assets"
   );
+  // A three-bone spine (no upperChest) keeps the source's upper-spine bend: the upperChest delta composes onto chest.
+  const spineChest = quatFromAxisAngle([1, 0, 0], 0.2);
+  const spineUpperChest = [quatFromAxisAngle([0, 0, 1], 0.1), quatFromAxisAngle([0, 0, 1], 0.4)];
+  const spineFoldBones = new Map(["spine", "chest", "neck"].map((name) => [name, new Object3D()]));
+  const spineFoldClip = (resolve: (humanBone: string) => Object3D | null) =>
+    createThreeAnimationClip(
+      {
+        id: "missing-upper-chest",
+        duration: 1,
+        tracks: [
+          {
+            humanBone: "chest",
+            property: "quaternion",
+            rotationSpace: "normalized-humanoid-delta",
+            times: toFloat32Array([0, 1]),
+            values: toFloat32Array([...spineChest, ...spineChest])
+          },
+          {
+            humanBone: "upperChest",
+            property: "quaternion",
+            rotationSpace: "normalized-humanoid-delta",
+            times: toFloat32Array([0, 0.5]),
+            values: toFloat32Array([...spineUpperChest[0]!, ...spineUpperChest[1]!])
+          }
+        ]
+      },
+      { resolveBone: resolve }
+    );
+  const foldedSpine = spineFoldClip((humanBone) => spineFoldBones.get(humanBone) ?? null);
+  assert.equal(foldedSpine.tracks.length, 1, "a missing upperChest leaves one chest track");
+  assert.deepEqual(
+    Array.from(foldedSpine.tracks[0]!.times),
+    [0, 0.5, 1],
+    "the folded chest keys at both tracks' key times"
+  );
+  const foldedValues = Array.from(foldedSpine.tracks[0]!.values);
+  assert.ok(
+    quaternionNearlyEqual(foldedValues.slice(0, 4), multiplyQuat(spineChest, spineUpperChest[0]!), 1e-6),
+    "chest takes chest * upperChest"
+  );
+  assert.ok(
+    quaternionNearlyEqual(foldedValues.slice(8, 12), multiplyQuat(spineChest, spineUpperChest[1]!), 1e-6),
+    "upperChest holds its last key after its track ends"
+  );
+  const withUpperChest = new Map([...spineFoldBones, ["upperChest", new Object3D()]]);
+  assert.equal(
+    spineFoldClip((humanBone) => withUpperChest.get(humanBone) ?? null).tracks.length,
+    2,
+    "rigs with an upperChest keep both tracks"
+  );
+
   const targetRestNormalizedDelta = quatFromAxisAngle([1, 0, 0], Math.PI / 2);
   const targetRestNormalizedDeltaBone = new Object3D();
   targetRestNormalizedDeltaBone.name = "targetRestNormalizedDeltaHead";
