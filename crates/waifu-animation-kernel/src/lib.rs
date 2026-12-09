@@ -361,8 +361,10 @@ pub extern "C" fn wa_heap_base() -> u32 {
 /// Returns an allocation from `wa_alloc` (same size and alignment) to the heap once nothing uses
 /// it (its handle destroyed). Later allocations reuse it before linear memory grows; without this,
 /// every clip or sampling context created after one was released grew memory for good. Fails with
-/// `WA_ERR_INVALID_ARG` for a range that was not allocated or is already free; `WA_ERR_CAPACITY`
-/// when the free list is full (the range then stays unused).
+/// `WA_ERR_INVALID_ARG` for a misaligned range, one outside the allocated heap, or one overlapping
+/// a free range (a double release); `WA_ERR_CAPACITY` when the free list is full (the range then
+/// stays unused). The kernel keeps no record of live allocations, so releasing a live range that
+/// was never handed out as one allocation is not detected: callers release exactly what they got.
 #[unsafe(no_mangle)]
 pub extern "C" fn wa_free(offset: u32, size_bytes: u32, alignment: u32) -> u32 {
     let alignment = if alignment == 0 { 16 } else { alignment };
