@@ -615,6 +615,7 @@ export function runFacialAnimationTests(): void {
   hugeBlink.state.nextAtMs = Number.NaN;
   hugeBlink.state.holdUntilMs = Number.NaN;
   assert.equal(Number.isFinite(hugeBlink.update(0, 1 / 60, 0.5)), true, "blink updates should repair mutated state");
+  runBlinkRateTests();
 
   const facial = new FacialExpressionMixer({
     visemes: {
@@ -679,4 +680,67 @@ export function runFacialAnimationTests(): void {
   ] as unknown as Parameters<typeof mixExpressions>[0]);
   assert.equal(hostileMixedExpressions.happy, 0.4, "expression mixing should keep valid malformed-layer values");
   assert.equal(hostileMixedExpressions.blink, 0, "expression mixing should sanitize non-finite layer values");
+}
+
+/** Blink onsets and inter-blink intervals over `minutes` at 60 fps, with optional triggers every `triggerEveryMs`. */
+function simulateBlinks(seed: string, minutes: number, attentiveness: number, triggerEveryMs = 0): { perMinute: number; intervals: number[] } {
+  const blink = new BlinkScheduler(seed, 0);
+  const intervals: number[] = [];
+  let count = 0;
+  let last = -1;
+  let nextTrigger = triggerEveryMs;
+  for (let frame = 0; frame < minutes * 3600; frame += 1) {
+    const now = (frame * 1000) / 60;
+    const hold = blink.state.holdUntilMs;
+    if (triggerEveryMs > 0 && now >= nextTrigger) {
+      blink.trigger(now, 110);
+      nextTrigger += triggerEveryMs;
+    }
+    blink.update(now, 1 / 60, attentiveness);
+    if (blink.state.holdUntilMs !== hold) {
+      count += 1;
+      if (last >= 0) intervals.push(now - last);
+      last = now;
+    }
+  }
+  return { perMinute: count / minutes, intervals: intervals.sort((a, b) => a - b) };
+}
+
+function runBlinkRateTests(): void {
+  // Resting adults: mean ~17/min (Bentivoglio et al. 1997), 95 % range 8-21 (Doughty 2001); the scheduler
+  // alone sits at the low end because hosts add gaze-evoked blinks on top.
+  const seeds = ["rate-a", "rate-b", "rate-c", "rate-d"];
+  const resting = seeds.map((seed) => simulateBlinks(seed, 30, 0.5));
+  for (const run of resting) {
+    assert.ok(run.perMinute >= 8 && run.perMinute <= 14, `spontaneous blinks should sit at a resting human rate, got ${run.perMinute}/min`);
+  }
+  const intervals = resting[0]!.intervals;
+  const quantile = (p: number) => intervals[Math.floor(p * (intervals.length - 1))]!;
+  const mean = intervals.reduce((sum, value) => sum + value, 0) / intervals.length;
+  assert.ok(quantile(0.9) / quantile(0.1) > 3, "inter-blink intervals should vary widely, not tick regularly");
+  assert.ok(mean > quantile(0.5), "inter-blink intervals should be right-skewed (mean above median)");
+  assert.ok(quantile(0) >= 800, "spontaneous blinks should not chain closer than the minimum interval");
+
+  const relaxed = seeds.reduce((sum, seed) => sum + simulateBlinks(seed, 20, 0).perMinute, 0);
+  const attentive = seeds.reduce((sum, seed) => sum + simulateBlinks(seed, 20, 1).perMinute, 0);
+  assert.ok(attentive < relaxed * 0.85, "attentiveness should suppress spontaneous blinking");
+
+  // Talking raises the rate (conversation ~26/min vs rest ~17, Bentivoglio et al. 1997).
+  const talkingBlink = new BlinkScheduler("talking", 0);
+  let talkingCount = 0;
+  for (let frame = 0; frame < 20 * 3600; frame += 1) {
+    const hold = talkingBlink.state.holdUntilMs;
+    talkingBlink.update((frame * 1000) / 60, 1 / 60, 0.5, true);
+    if (talkingBlink.state.holdUntilMs !== hold) talkingCount += 1;
+  }
+  const restingRate = resting.reduce((sum, run) => sum + run.perMinute, 0) / resting.length;
+  assert.ok(talkingCount / 20 > restingRate * 1.3, "talking should raise the spontaneous blink rate");
+
+  // A triggered blink takes the place of the next spontaneous one: triggers every 6 s
+  // (10/min on their own) lift the total well below resting + 10.
+  const triggered = seeds.reduce((sum, seed) => sum + simulateBlinks(seed, 30, 0.5, 6000).perMinute, 0) / seeds.length;
+  assert.ok(triggered > restingRate && triggered < restingRate + 7, `triggers should restart the spontaneous timer, got ${triggered}/min`);
+  const restart = new BlinkScheduler("restart", 0);
+  restart.trigger(5000, 110);
+  assert.ok(restart.state.nextAtMs >= restart.state.holdUntilMs + 800, "a triggered blink should restart the spontaneous interval");
 }

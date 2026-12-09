@@ -119,8 +119,30 @@ export type BlinkState = {
   holdUntilMs: number;
 };
 
+/**
+ * Spontaneous blink timing. Resting adults blink about 17 times a minute, about 26 in conversation
+ * and about 4.5 while reading (Bentivoglio et al. 1997, Mov Disord 12:1028-1034; 95 % ranges
+ * 8-21 / 10.5-32.5 / 1.4-14.4 per minute, Doughty 2001, Optom Vis Sci 78:712-725): visual
+ * attention suppresses blinking. Inter-blink intervals are right-skewed, close to log-normal
+ * (PubMed 20944934), so intervals are drawn log-normally around a median rather than uniformly.
+ *
+ * Every blink restarts the spontaneous timer, triggered ones included: a gaze-evoked or speech-accent
+ * blink takes the place of the next spontaneous one instead of adding to it. The measured human
+ * rates already include gaze-evoked blinks, so alone the scheduler sits at the low end of the
+ * resting range (about 11 a minute at attentiveness 0.5, about 16 talking); a host that triggers
+ * blinks on gaze shifts (10-13 a minute while idle) lands near the resting mean, and one that also
+ * adds speech accents lands near the conversational mean.
+ */
+const BLINK_INTERVAL_MEDIAN_MS = 4600;
+const BLINK_INTERVAL_LOG_SIGMA = 0.6;
+const BLINK_INTERVAL_MIN_MS = 800;
+const BLINK_INTERVAL_MAX_MS = 15000;
+const BLINK_TALKING_INTERVAL_SCALE = 0.6;
+
 export class BlinkScheduler {
   private readonly random: RandomSource;
+  private attentiveness = 0.5;
+  private talking = false;
   readonly state: BlinkState;
 
   constructor(seed: string | number, nowMs = 0) {
@@ -128,9 +150,21 @@ export class BlinkScheduler {
     const now = finiteNonNegative(nowMs, 0);
     this.state = {
       value: 0,
-      nextAtMs: addFiniteNonNegativeTime(now, randomRange(this.random, 1200, 4200)),
+      nextAtMs: addFiniteNonNegativeTime(now, this.nextIntervalMs()),
       holdUntilMs: 0
     };
+  }
+
+  /**
+   * Next spontaneous inter-blink interval. Attentiveness 0..1 (default 0.5) stretches the median
+   * from 0.8x to 1.2x: attentive faces blink less. Talking shortens it (conversation ~1.5x rest).
+   */
+  private nextIntervalMs(): number {
+    const u = Math.max(this.random(), Number.EPSILON);
+    const gaussian = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * this.random());
+    const median =
+      BLINK_INTERVAL_MEDIAN_MS * (0.8 + 0.4 * this.attentiveness) * (this.talking ? BLINK_TALKING_INTERVAL_SCALE : 1);
+    return Math.min(BLINK_INTERVAL_MAX_MS, Math.max(BLINK_INTERVAL_MIN_MS, median * Math.exp(BLINK_INTERVAL_LOG_SIGMA * gaussian)));
   }
 
   trigger(nowMs: number, holdMs = 115): void {
@@ -141,13 +175,9 @@ export class BlinkScheduler {
       this.state.value = 1;
       return;
     }
-    const holdUntil = addFiniteNonNegativeTime(now, hold);
     this.state.value = 1;
-    this.state.holdUntilMs = Math.max(this.state.holdUntilMs, holdUntil);
-    this.state.nextAtMs = Math.max(
-      this.state.nextAtMs,
-      addFiniteNonNegativeTime(this.state.holdUntilMs, randomRange(this.random, 900, 2100))
-    );
+    this.state.holdUntilMs = Math.max(this.state.holdUntilMs, addFiniteNonNegativeTime(now, hold));
+    this.state.nextAtMs = addFiniteNonNegativeTime(this.state.holdUntilMs, this.nextIntervalMs());
   }
 
   maybeTrigger(nowMs: number, probability: number, holdMs = 115): boolean {
@@ -159,10 +189,12 @@ export class BlinkScheduler {
     return true;
   }
 
-  update(nowMs: number, deltaSeconds: number, attentiveness = 0.5): number {
+  update(nowMs: number, deltaSeconds: number, attentiveness = 0.5, talking = false): number {
     this.sanitizeState();
     const now = finiteNonNegative(nowMs, 0);
     const dt = finiteNonNegative(deltaSeconds, 0);
+    this.attentiveness = clamp01(attentiveness);
+    this.talking = talking === true;
     if (now <= this.state.holdUntilMs) {
       this.state.value = 1;
       return this.state.value;
@@ -170,10 +202,7 @@ export class BlinkScheduler {
     if (now >= this.state.nextAtMs) {
       this.state.value = 1;
       this.state.holdUntilMs = addFiniteNonNegativeTime(now, randomRange(this.random, 90, 145));
-      this.state.nextAtMs = addFiniteNonNegativeTime(
-        now,
-        randomRange(this.random, 1500, 4300 - clamp01(attentiveness) * 900)
-      );
+      this.state.nextAtMs = addFiniteNonNegativeTime(this.state.holdUntilMs, this.nextIntervalMs());
       return this.state.value;
     }
     const alpha = dampAlpha(20, dt);
