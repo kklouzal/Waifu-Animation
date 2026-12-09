@@ -157,18 +157,13 @@ export type HumanoidRetargetAlignmentOptions = {
    * `targetVrmMetaVersion: "0"` for that, or nothing for targets that face +Z.
    */
   targetVrmMetaVersion?: string;
-  /**
-   * Bones kept in the target's own rest frame (offset identity) instead of taking the source bone's rest direction.
-   * The hips always are: the character frame (up, facing) is the one both skeletons share.
-   */
-  restFrameBones?: readonly HumanoidBoneName[];
 };
 
 /**
  * Rest-direction alignment of a target rig to a source skeleton. `offsets[bone]` is the character-space rotation
  * taking the target bone's rest frame onto the source bone's: its rest direction (towards its direction child) onto
  * the source's by the shortest arc, then the hands' knuckle line onto the source's about that axis. A bone without
- * a direction of its own (or a target rest frame bone) keeps its parent's offset, i.e. its rest pose relative to its
+ * a direction of its own keeps its parent's offset, i.e. its rest pose relative to its
  * parent. Applying a source normalized-humanoid delta `d` as `inverse(offset[parent]) * d * offset[bone]` makes every
  * target bone point where the source bone points, with the source's twist about it.
  */
@@ -198,7 +193,6 @@ export function createHumanoidRetargetAlignment(
     const targetPosition = readRestPosition(target, bone, "target");
     if (targetPosition) targetPositions[bone] = targetPosition;
   }
-  const restFrameBones = new Set<HumanoidBoneName>(["hips", ...(options.restFrameBones ?? [])]);
   const offsets: Partial<Record<HumanoidBoneName, Quat>> = {};
   const parents: Partial<Record<HumanoidBoneName, HumanoidBoneName>> = {};
   // VRM_HUMANOID_BONES lists every parent before its children.
@@ -207,9 +201,9 @@ export function createHumanoidRetargetAlignment(
     const parent = nearestPresentAncestor(bone, targetPositions);
     if (parent) parents[bone] = parent;
     const inherited = parent ? offsets[parent]! : ([0, 0, 0, 1] as Quat);
-    offsets[bone] = restFrameBones.has(bone)
-      ? [0, 0, 0, 1]
-      : (restDirectionOffset(bone, sourcePositions, targetPositions) ?? inherited);
+    // The hips frame is the character frame both skeletons share (up, facing): it keeps the identity offset.
+    offsets[bone] =
+      bone === "hips" ? [0, 0, 0, 1] : (restDirectionOffset(bone, sourcePositions, targetPositions) ?? inherited);
   }
   return { offsets, parents, sourceRestPositions: sourcePositions, targetRestPositions: targetPositions };
 }
