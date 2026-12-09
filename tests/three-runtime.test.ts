@@ -15,6 +15,7 @@ import {
   calculateThreeOverlayFade,
   calculateThreeRuntimeInfluence,
   calculateThreeRuntimeStartTime,
+  buildPackedRuntimeAnimation,
   createThreeAnimationClip,
   createThreeRuntimeClipsForEntry,
   inspectClipAsset,
@@ -25,7 +26,8 @@ import {
   quatFromAxisAngle,
   readActiveThreeRuntimeClipSnapshots,
   readThreeRuntimeClipSnapshot,
-  toFloat32Array
+  toFloat32Array,
+  validateClip
 } from "./test-api.js";
 import {
   makeRuntimeActionStub,
@@ -38,6 +40,7 @@ import {
 
 export async function runThreeRuntimeTests(): Promise<void> {
   runRawRigParentRestConjugationTest();
+  runFloat32PlaybackWindowDurationTest();
   const headBone = new Object3D();
   headBone.name = "normalizedHead";
   const threeClip = createThreeAnimationClip(nodClip, {
@@ -790,7 +793,11 @@ export async function runThreeRuntimeTests(): Promise<void> {
     createThreeRuntimeClipsForEntry(entry, new AnimationMixer(residualCarrierRuntimeRoot), runtimeClip);
     const names = runtimeClip.tracks.map((track) => track.name);
     assert.equal(names.includes(hipsQuaternionTrack), accepted, `${label}: runtime keeps hips rotation iff validated`);
-    assert.equal(names.includes(parityPositionTrack), accepted, `${label}: runtime keeps hips translation iff validated`);
+    assert.equal(
+      names.includes(parityPositionTrack),
+      accepted,
+      `${label}: runtime keeps hips translation iff validated`
+    );
   }
 
   // Overlays leave the pelvis to the base lane, like the legs: an overlay pelvis over base legs swings planted feet.
@@ -814,7 +821,8 @@ export async function runThreeRuntimeTests(): Promise<void> {
       }
     ]
   };
-  const overlayBones = (humanBone: string) => (humanBone === "hips" ? overlayHips : humanBone === "spine" ? overlaySpine : null);
+  const overlayBones = (humanBone: string) =>
+    humanBone === "hips" ? overlayHips : humanBone === "spine" ? overlaySpine : null;
   const residualOverlayClip = createThreeAnimationClip(overlaySourceClip, { resolveBone: overlayBones });
   const [residualOverlay] = createThreeRuntimeClipsForEntry(
     {
@@ -1295,6 +1303,54 @@ export async function runThreeRuntimeTests(): Promise<void> {
  * A raw (non-normalized) rig whose parent rests with a non-identity world rotation must reach
  * the same child WORLD rotation as a VRM-normalized rig: world = delta * restWorld.
  */
+// A playback window whose length rounds up in float32 (6.8 - 3.4 -> 3.4000001) must still yield a clip whose
+// float32 track times stay within its duration, so the clip can be rebuilt for and packed by the runtime.
+function runFloat32PlaybackWindowDurationTest(): void {
+  const head = new Object3D();
+  const times = Array.from({ length: 301 }, (_, index) => index / 10);
+  const source: AnimationClip = {
+    id: "long-take",
+    duration: 30,
+    loop: false,
+    tracks: [
+      {
+        humanBone: "head",
+        property: "rotation",
+        times: toFloat32Array(times),
+        values: toFloat32Array(times.flatMap(() => [0, 0, 0, 1]))
+      }
+    ]
+  };
+  for (const [start, end] of [
+    [3.4, 6.8],
+    [24.4, 29.8],
+    [3.25, 6.75]
+  ] as const) {
+    const cut = createThreeAnimationClip(source, {
+      playback: { start, end },
+      resolveBone: (humanBone) => (humanBone === "head" ? head : null)
+    });
+    const track = cut.tracks[0]!;
+    const lastTime = track.times[track.times.length - 1]!;
+    assert.equal(lastTime, cut.duration, `cut [${start}, ${end}] should end its tracks exactly at its duration`);
+    const rebuilt: AnimationClip = {
+      id: "cut",
+      duration: cut.duration,
+      loop: true,
+      tracks: [
+        {
+          humanBone: "head",
+          property: "rotation",
+          times: track.times,
+          values: track.values
+        }
+      ]
+    };
+    assert.deepEqual(validateClip(rebuilt), [], `cut [${start}, ${end}] should rebuild as a valid clip`);
+    assert.doesNotThrow(() => buildPackedRuntimeAnimation(rebuilt), `cut [${start}, ${end}] should pack`);
+  }
+}
+
 function runRawRigParentRestConjugationTest(): void {
   const parentRestWorld = quatFromAxisAngle([1 / Math.sqrt(3), 1 / Math.sqrt(3), 1 / Math.sqrt(3)], (2 * Math.PI) / 3);
   const childRestLocal = quatFromAxisAngle([0, 1, 0], 0.2);

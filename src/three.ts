@@ -366,7 +366,8 @@ const THREE_TRACK_SOURCE_NAMES_USER_DATA = "waifuAnimationTrackSourceNames";
 
 export function createThreeAnimationClip(clip: AnimationClip, options: ThreeAnimationClipOptions): ThreeAnimationClip {
   const playback = resolveThreeRuntimePlaybackWindow(clip, options.playback, options.minimumDuration ?? 0.1);
-  let runtimeDuration = playback.end - playback.start;
+  // Float32 like the sliced track times (see sliceAnimationTrackWindow).
+  let runtimeDuration = Math.fround(playback.end - playback.start);
   const trackSourceNames: Record<string, string> = {};
   const mappedTrackNames = new Set<string>();
   const clipUsesNormalizedHumanoidDeltas = clip.tracks.some(
@@ -555,14 +556,20 @@ function countMalformedThreeQuaternionKeyframes(values: ArrayLike<number>): numb
   return invalidSamples;
 }
 
+/**
+ * Samples `track` over [start, end], re-timed to start at 0. Times and `duration` are float32 values (runtime
+ * tracks store float32 times): the last time equals `duration` exactly and times stay strictly increasing once
+ * stored, so a window whose length rounds up in float32 cannot end its keys past the clip's duration.
+ */
 export function sliceAnimationTrackWindow(track: AnimationTrack, start: number, end: number): TrackSampleWindow {
-  const duration = Math.max(0, end - start);
+  const duration = Math.fround(Math.max(0, end - start));
   const times: number[] = [0];
   const values: number[] = sampleTrack(track, start);
 
   for (const sourceTime of track.times) {
-    if (sourceTime <= start || sourceTime >= end) continue;
-    times.push(sourceTime - start);
+    const time = Math.fround(sourceTime - start);
+    if (time <= 0 || time >= duration) continue;
+    times.push(time);
     values.push(...sampleTrack(track, sourceTime));
   }
 
@@ -671,8 +678,7 @@ export function createThreeRuntimeClipsForEntry<TEntry extends AnimationManifest
     return [createThreeRuntimeClip(entry, mixer, animationClip, "base", 0)];
   }
   if (entry.loop === false) {
-    if (!isVerticalTransitionRootCarrier(entry))
-      applyThreeTrackPolicy(animationClip, OVERLAY_UPPER_BODY_TRACK_POLICY);
+    if (!isVerticalTransitionRootCarrier(entry)) applyThreeTrackPolicy(animationClip, OVERLAY_UPPER_BODY_TRACK_POLICY);
     animationClip.name = `${entry.id}:overlay`;
     return [createThreeRuntimeClip(entry, mixer, animationClip, "overlay")];
   }
