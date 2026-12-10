@@ -230,13 +230,11 @@ const DIRECTION_PAIRS: readonly [string, string, string][] = [
   ["spine", "chest", "chest"],
   ["chest", "neck", "upperChest"],
   ["neck", "head", "head"],
-  ["leftShoulder", "leftUpperArm", "leftUpperArm"],
   ["leftUpperArm", "leftLowerArm", "leftLowerArm"],
   ["leftLowerArm", "leftHand", "leftHand"],
   ["leftHand", "leftMiddleProximal", "leftMiddleProximal"],
   ["leftThumbMetacarpal", "leftThumbProximal", "leftThumbProximal"],
   ["leftIndexProximal", "leftIndexIntermediate", "leftIndexIntermediate"],
-  ["rightShoulder", "rightUpperArm", "rightUpperArm"],
   ["rightUpperArm", "rightLowerArm", "rightLowerArm"],
   ["rightLowerArm", "rightHand", "rightHand"],
   ["leftUpperLeg", "leftLowerLeg", "leftLowerLeg"],
@@ -344,6 +342,19 @@ export function runRetargetAlignmentTests(): void {
   // Bones without a direction of their own keep their parent's offset; the hips stay in the shared character frame.
   assert.deepEqual(alignment.offsets.hips, [0, 0, 0, 1], "the hips offset is identity");
   assert.deepEqual(alignment.offsets.head, [0, 0, 0, 1], "the head keeps the shared upright, forward-facing frame");
+  // The clavicles take the source's elevation (A-pose rigs drop theirs) and keep their own front-back sweep.
+  const clavicle = (positions: Record<string, Vec3 | undefined>) =>
+    sub(positions.leftUpperArm!, positions.leftShoulder!);
+  const alignedClavicle = clavicle(alignedHumanoidRestPositions(alignment));
+  const elevation = (v: Vec3) => Math.atan2(v[1], Math.abs(v[0]));
+  assert.ok(
+    Math.abs(elevation(alignedClavicle) - elevation(clavicle(source))) < 1e-9,
+    "the aligned clavicle rises like the source's"
+  );
+  assert.ok(
+    Math.abs(alignedClavicle[2] - clavicle(target)[2]) < 1e-9,
+    "the aligned clavicle keeps the target's front-back sweep (the arm socket stays where the mesh has it)"
+  );
   assert.deepEqual(
     alignment.offsets.leftToes,
     alignment.offsets.leftFoot,

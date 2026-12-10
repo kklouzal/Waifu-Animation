@@ -164,7 +164,8 @@ export type HumanoidRetargetAlignmentOptions = {
  * the source's by the shortest arc, then the hands' knuckle line onto the source's about that axis. Standing rests share
  * more than directions: the hips and head are upright and face forward in both, so they keep the identity offset;
  * the feet stand flat on the floor in both, so only their heading (towards the toes, in the floor plane) is aligned
- * and the sole keeps the target's rest pitch and roll (footwear, ankle placement), identity without toes. Any other
+ * and the sole keeps the target's rest pitch and roll (footwear, ankle placement), identity without toes; the
+ * clavicles take the source's elevation only, their front-back sweep being where the rig's arm socket is. Any other
  * bone without a direction of its own (toes, distal phalanges, a fingerless hand) keeps its parent's offset, i.e.
  * its rest pose relative to its parent. Applying a source normalized-humanoid delta `d` as
  * `inverse(offset[parent]) * d * offset[bone]` makes every other bone point where the source bone points, with the
@@ -211,7 +212,9 @@ export function createHumanoidRetargetAlignment(
       ? [0, 0, 0, 1]
       : bone === "leftFoot" || bone === "rightFoot"
         ? footHeadingOffset(bone, sourcePositions, targetPositions)
-        : (restDirectionOffset(bone, sourcePositions, targetPositions) ?? inherited);
+        : bone === "leftShoulder" || bone === "rightShoulder"
+          ? (shoulderElevationOffset(bone, sourcePositions, targetPositions) ?? inherited)
+          : (restDirectionOffset(bone, sourcePositions, targetPositions) ?? inherited);
   }
   return { offsets, parents, sourceRestPositions: sourcePositions, targetRestPositions: targetPositions };
 }
@@ -300,6 +303,32 @@ function restDirectionOffset(
     dotVec3(targetAcross, sourceAcross)
   );
   return normalizeQuat(multiplyQuat(quatFromAxisAngle(sourceDirection, twist), swing));
+}
+
+/**
+ * Rotation about the forward axis taking the target clavicle's elevation (its direction in the frontal plane) onto the
+ * source's. Its front-back sweep is rig anatomy, where the mesh's arm socket sits: aiming it like the source's
+ * (retracted ~26 deg) would pull the shoulder joint in and back and narrow the shoulders.
+ */
+function shoulderElevationOffset(
+  bone: "leftShoulder" | "rightShoulder",
+  source: Partial<Record<HumanoidBoneName, Vec3>>,
+  target: Partial<Record<HumanoidBoneName, Vec3>>
+): Quat | undefined {
+  const arm = bone === "leftShoulder" ? "leftUpperArm" : "rightUpperArm";
+  const frontal = (positions: Partial<Record<HumanoidBoneName, Vec3>>) => {
+    const from = positions[bone];
+    const to = positions[arm];
+    return from && to ? perpendicularUnit(subVec3(to, from), [0, 0, 1]) : undefined;
+  };
+  const sourceFrontal = frontal(source);
+  const targetFrontal = frontal(target);
+  if (!sourceFrontal || !targetFrontal) return undefined;
+  const roll = Math.atan2(
+    dotVec3(crossVec3(targetFrontal, sourceFrontal), [0, 0, 1]),
+    dotVec3(targetFrontal, sourceFrontal)
+  );
+  return quatFromAxisAngle([0, 0, 1], roll);
 }
 
 /** Rotation about +Y taking the target foot's heading (towards its toes, floor plane) onto the source's. */
