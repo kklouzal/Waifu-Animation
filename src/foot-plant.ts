@@ -95,7 +95,7 @@ export type StationarySupportSideSample = {
 export type StationarySupportSideBaseline = {
   /**
    * Vertical distance from ankle joint to sole/contact point in world/model metres.
-   * For Lilin-style VRM feet this is typically around 0.12-0.16m. It is never a
+   * For typical VRM feet this is around 0.12-0.16m. It is never a
    * sole clearance and must not be subtracted from the measured sole/floor clearance.
    */
   ankleToSoleHeight: number;

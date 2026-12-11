@@ -104,7 +104,7 @@ Final broad visual validation after the foot-plant hook:
 
 ## Active Manifest Status
 
-The active Waifu manifest expands to 564 entries: 9 curated paid clips plus 555 generated Mocap Online entries. The current manifest has zero entries marked `rejected` or `quarantined`, and the latest asset inspection reported zero clip asset issues.
+The active Waifu manifest expands to 564 entries: 9 curated clips plus 555 generated commercial-pack entries. The current manifest has zero entries marked `rejected` or `quarantined`, and the latest asset inspection reported zero clip asset issues.
 
 Root-motion manifest metadata is intentionally split between policy and provenance. `source.rootMotion.policy` says how consumers should treat the runtime clip (`none`, `preserved`, or `stripped-to-in-place`). Optional `source.rootMotion.provenance` records how the root-carrier translation reached that state (`not-authored`, `preserved-in-clip`, `stripped-during-conversion`, or `requires-runtime-stripping`). Legacy manifests that only set `{ "policy": "stripped-to-in-place" }` remain readable and report `rootMotionProvenance: "unknown"`; asset reports also include root-carrier translation track counts so consumers can distinguish current binary state from missing provenance. Moving root/hips yaw is now validated alongside root-carrier translation: if a clip keeps carrier yaw while stripping translation, declare the mixed ownership explicitly with `source.rootMotion.yawPolicy: "preserved"` (or the clip metadata fallback `rootMotionYawPolicy`).
 
@@ -116,7 +116,7 @@ Importer plans are non-mutating unless motion extraction is explicit. A missing 
 
 Manifest entries can opt into required resolved joint coverage with `source.requiredHumanBones` and `source.requiredJoints`. These arrays are validation policy only: if present, `inspectAnimationAsset` and `validateAnimationManifestAssets` reject decoded clips whose target-skeleton `jointCoverage` does not include every declared humanoid bone or named joint. No category-level requirements are inferred when these fields are omitted.
 
-The generated Mocap Online library currently records explicit root-motion policy metadata but not conversion provenance:
+The generated commercial-pack library currently records explicit root-motion policy metadata but not conversion provenance:
 
 - 223 generated `root-motion-*` entries are marked `source.rootMotion.policy: "stripped-to-in-place"`.
 - Those clips currently omit hips/pelvis translation tracks; package asset reports expose this as zero root-carrier translation tracks with unknown provenance until the Waifu conversion manifest records `source.rootMotion.provenance: "stripped-during-conversion"`.

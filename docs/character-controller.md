@@ -379,6 +379,6 @@ Not implemented in this slice:
 - IK/reach solving execution: the interaction coordinator reports reach targets/windows/socket ids, but it does not solve or apply skeletal IK;
 - concrete root-motion application to Waifu scene/model/controller state: this package can reconcile and report accepted motion, but Waifu owns the final application site and rendered proof;
 - concrete navmesh/topology/path planning, local avoidance algorithms, off-mesh traversal execution, schedules/AI/world goals, tavern/guild-hall fixtures, and resource semantics beyond deterministic reservation keys;
-- Waifu app integration: `/Warehouse/Waifu` will later own Three/VRM loading, browser input, scene/world/game behavior, physics-engine adapters, visual gates, and any app-specific clip/mask lookup tables.
+- Waifu app integration: the consuming Waifu app will later own Three/VRM loading, browser input, scene/world/game behavior, physics-engine adapters, visual gates, and any app-specific clip/mask lookup tables.
 
-Recommended next slice: begin the consuming `/Warehouse/Waifu` WorldRuntime/CharacterRuntime refactor that maps these package contracts to concrete scene resources, sockets, IK/attachment application, and visual gates.
+Recommended next slice: begin the consuming Waifu app's WorldRuntime/CharacterRuntime refactor that maps these package contracts to concrete scene resources, sockets, IK/attachment application, and visual gates.
