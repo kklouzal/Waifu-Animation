@@ -1639,13 +1639,7 @@ pub extern "C" fn wa_local_to_model(
         return WA_ERR_OOB;
     }
 
-    local_to_model_unchecked(
-        record,
-        local_pose_offset,
-        model_pose_offset,
-        joint_count,
-        &options,
-    )
+    local_to_model_unchecked(local_pose_offset, model_pose_offset, joint_count, &options)
 }
 
 #[unsafe(no_mangle)]
@@ -1745,7 +1739,6 @@ pub extern "C" fn wa_apply_procedural_corrections(
                     leg_refresh.from = joint0;
                     leg_refresh.flags &= !LocalToModelOptions::FLAG_FROM_EXCLUDED;
                     let status = local_to_model_unchecked(
-                        record,
                         local_pose_offset,
                         model_pose_offset,
                         joint_count,
@@ -1781,13 +1774,8 @@ pub extern "C" fn wa_apply_procedural_corrections(
         let mut refresh = options;
         refresh.from = from;
         refresh.flags &= !LocalToModelOptions::FLAG_FROM_EXCLUDED;
-        let status = local_to_model_unchecked(
-            record,
-            local_pose_offset,
-            model_pose_offset,
-            joint_count,
-            &refresh,
-        );
+        let status =
+            local_to_model_unchecked(local_pose_offset, model_pose_offset, joint_count, &refresh);
         if status != WA_OK {
             return status;
         }
@@ -2477,7 +2465,6 @@ pub extern "C" fn wa_reset_for_test() -> u32 {
 }
 
 fn local_to_model_unchecked(
-    record: AvatarRecord,
     local_pose_offset: u32,
     model_pose_offset: u32,
     joint_count: u32,
@@ -2527,7 +2514,6 @@ fn local_to_model_unchecked(
         multiply_to_offset(parent_model_offset, local.as_ptr(), out_offset);
     }
 
-    let _ = record;
     WA_OK
 }
 
@@ -3541,7 +3527,10 @@ struct FreeList {
 
 impl FreeList {
     const fn empty() -> Self {
-        Self { ranges: [(0, 0); MAX_FREE_RANGES], count: 0 }
+        Self {
+            ranges: [(0, 0); MAX_FREE_RANGES],
+            count: 0,
+        }
     }
 
     /// First fit: carves `size` bytes at `alignment` out of a free range; what is left before
@@ -3584,7 +3573,9 @@ impl FreeList {
         let index = self.ranges[..self.count].partition_point(|&(start, _)| start < offset);
         let previous = index.checked_sub(1).map(|previous| self.ranges[previous]);
         let next = (index < self.count).then(|| self.ranges[index]);
-        if previous.is_some_and(|(start, length)| start + length > offset) || next.is_some_and(|(start, _)| start < end) {
+        if previous.is_some_and(|(start, length)| start + length > offset)
+            || next.is_some_and(|(start, _)| start < end)
+        {
             return WA_ERR_INVALID_ARG;
         }
         let joins_previous = previous.is_some_and(|(start, length)| start + length == offset);
@@ -3630,7 +3621,9 @@ impl FreeList {
 }
 
 fn alloc_bytes(size_bytes: u32, alignment: u32) -> Option<u32> {
-    if let Some(offset) = unsafe { &mut *core::ptr::addr_of_mut!(FREE_RANGES) }.take(size_bytes, alignment) {
+    if let Some(offset) =
+        unsafe { &mut *core::ptr::addr_of_mut!(FREE_RANGES) }.take(size_bytes, alignment)
+    {
         return Some(offset);
     }
     let mut bump = unsafe { BUMP_PTR };
@@ -3762,7 +3755,11 @@ mod tests {
         assert_eq!(free.take(64, 64), Some(1024), "aligned inside the range");
         assert_eq!(free.ranges[..free.count], [(1000, 24), (1088, 212)]);
         assert_eq!(free.take(500, 16), None);
-        assert_eq!(free.trim(1300), 1088, "the range at the top returns to the bump pointer");
+        assert_eq!(
+            free.trim(1300),
+            1088,
+            "the range at the top returns to the bump pointer"
+        );
         assert_eq!(free.trim(1088), 1088);
         assert_eq!(free.take(24, 8), Some(1000));
         assert_eq!(free.count, 0);
