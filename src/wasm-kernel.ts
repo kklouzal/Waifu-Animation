@@ -614,7 +614,8 @@ class OwnedKernelMemory {
   /** Releases every range once `destroyStatus` (the handle destruction) has succeeded, and returns it. */
   releaseAfter(destroyStatus: WaKernelStatus): WaKernelStatus {
     if (destroyStatus !== WaKernelStatus.Ok) return destroyStatus;
-    for (const [offset, sizeBytes, alignment] of this.ranges.splice(0)) this.kernel.releaseBytes(offset, sizeBytes, alignment);
+    for (const [offset, sizeBytes, alignment] of this.ranges.splice(0))
+      this.kernel.releaseBytes(offset, sizeBytes, alignment);
     return destroyStatus;
   }
 }

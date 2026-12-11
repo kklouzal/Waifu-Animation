@@ -164,7 +164,10 @@ export class BlinkScheduler {
     const gaussian = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * this.random());
     const median =
       BLINK_INTERVAL_MEDIAN_MS * (0.8 + 0.4 * this.attentiveness) * (this.talking ? BLINK_TALKING_INTERVAL_SCALE : 1);
-    return Math.min(BLINK_INTERVAL_MAX_MS, Math.max(BLINK_INTERVAL_MIN_MS, median * Math.exp(BLINK_INTERVAL_LOG_SIGMA * gaussian)));
+    return Math.min(
+      BLINK_INTERVAL_MAX_MS,
+      Math.max(BLINK_INTERVAL_MIN_MS, median * Math.exp(BLINK_INTERVAL_LOG_SIGMA * gaussian))
+    );
   }
 
   trigger(nowMs: number, holdMs = 115): void {
