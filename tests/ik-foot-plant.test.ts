@@ -2287,7 +2287,7 @@ export function runIkFootPlantTests(): void {
   ]);
   const ozzFootIkPose = clonePose(ozzFootIkSkeleton.restPose);
   const ozzFootIkModels = localToModelPose(ozzFootIkSkeleton, ozzFootIkPose);
-  const ozzFootIkRays: Array<{ id: string; start: [number, number, number]; ankle: [number, number, number] }> = [];
+  const ozzFootIkRays: { id: string; start: [number, number, number]; ankle: [number, number, number] }[] = [];
   const ozzFootIk = solveOzzFootIk({
     skeleton: ozzFootIkSkeleton,
     modelPose: ozzFootIkModels,

@@ -1331,9 +1331,7 @@ export function usableManifestClips(manifest: AnimationManifest): AnimationManif
   return clips.filter((entry) => !manifestRejectionIssue(entry, duplicateIds));
 }
 
-export function rejectedAnimationReport(
-  manifest: AnimationManifest
-): Array<{ id: string; label?: string; reason: string }> {
+export function rejectedAnimationReport(manifest: AnimationManifest): { id: string; label?: string; reason: string }[] {
   const clips = readManifestClips(manifest) ?? [];
   const duplicateIds = duplicatedManifestIds(clips);
   return clips

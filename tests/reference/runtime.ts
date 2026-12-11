@@ -306,8 +306,8 @@ export class AnimationRuntime {
       };
     }
 
-    const overrideLayers: Array<{ priority: number; pose: Pose; weight: number; mask?: JointMask }> = [];
-    const additiveLayers: Array<{ pose: Pose; weight: number; mask?: JointMask }> = [];
+    const overrideLayers: { priority: number; pose: Pose; weight: number; mask?: JointMask }[] = [];
+    const additiveLayers: { pose: Pose; weight: number; mask?: JointMask }[] = [];
     for (const layer of active) {
       const sampleDiagnostics = diagnostics ? ([] as SampleRepairDiagnostic[]) : undefined;
       if (diagnostics) pushClipDiagnostics(diagnostics, validateClip(layer.clip, this.skeleton), layer, this.skeleton);
@@ -349,7 +349,7 @@ export class AnimationRuntime {
     let localPose = clonePose(this.restPose);
     for (let index = 0; index < overrideLayers.length; ) {
       const priority = overrideLayers[index]!.priority;
-      const group: Array<{ pose: Pose; weight: number; mask?: JointMask }> = [];
+      const group: { pose: Pose; weight: number; mask?: JointMask }[] = [];
       while (index < overrideLayers.length && overrideLayers[index]!.priority === priority) {
         const layer = overrideLayers[index]!;
         group.push({ pose: layer.pose, weight: layer.weight, ...(layer.mask ? { mask: layer.mask } : {}) });

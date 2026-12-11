@@ -601,7 +601,7 @@ export function statusName(status: number): string {
  * contexts follow every layer change) reuse memory instead of growing it without bound.
  */
 class OwnedKernelMemory {
-  private readonly ranges: Array<readonly [offset: number, sizeBytes: number, alignment: number]> = [];
+  private readonly ranges: (readonly [offset: number, sizeBytes: number, alignment: number])[] = [];
 
   constructor(private readonly kernel: WaifuAnimationWasmKernel) {}
 

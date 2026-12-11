@@ -10,6 +10,15 @@ npm test
 npm run build
 ```
 
+`npm run ci` is the full gate: type checks for `src`, tests and benchmarks, the test suite, build, the shipped-runtime audit, `npm run quality` (ESLint, Prettier, knip, publint, npm audit, c8 coverage thresholds, madge cycles) and a pack dry run.
+
+### Static analysis
+
+- ESLint uses `recommendedTypeChecked` plus `consistent-type-imports` and `array-type`. The other `strictTypeChecked`/`stylisticTypeChecked` rules were evaluated and declined: `no-non-null-assertion` (indexed reads under `noUncheckedIndexedAccess` are bounds-proved in hot loops; runtime checks would add work), `no-unnecessary-condition`, `no-unnecessary-type-conversion` and `no-unnecessary-boolean-literal-compare` (they flag deliberate validation of boundary data — snapshots, configs, decoded clips, host feature detection — whose runtime values can be wider than their static types), `prefer-nullish-coalescing` and `prefer-optional-chain` (their rewrites change results for `null` or falsy inputs), `prefer-for-of` (hot sampling loops; no measured gain), `class-literal-property-style` (would move a prototype getter to an own property), `restrict-template-expressions` (numbers in diagnostic messages are intended), and the purely stylistic `consistent-type-definitions`, `no-confusing-void-expression`, `non-nullable-type-assertion-style` and `prefer-includes`.
+- `tsc` runs with `strict`, `noUnusedLocals`, `noUnusedParameters`, `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` for `src`, tests and benchmarks.
+- The Rust kernel is clean under default `cargo clippy --target wasm32-unknown-unknown` (with and without the `simd` feature).
+- Duplicate-code scans use `npx jscpd --min-tokens 70 --format typescript --max-lines 100000 --max-size 10mb src` (the size flags stop jscpd from skipping the larger modules).
+
 Current coverage includes:
 
 - finite transform and clip validation, including duplicate resolved target-channel rejection;

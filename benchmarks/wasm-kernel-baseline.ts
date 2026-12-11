@@ -740,7 +740,7 @@ function createTranslationKeys(joint: number, phase: number): number[] {
 
 function createRotationKeys(joint: number, phase: number): number[] {
   const values: number[] = [];
-  const axes: Array<[number, number, number]> = [
+  const axes: [number, number, number][] = [
     [1, 0, 0],
     [0, 1, 0],
     [0, 0, 1],

@@ -1403,12 +1403,12 @@ function assertWasmPoseJobsParity(kernel: WaifuAnimationWasmKernel): void {
   extraMask[10] = Number.POSITIVE_INFINITY;
   arena.writeMask(3, extraMask);
 
-  const blendCases: Array<{
+  const blendCases: {
     label: string;
     layers: Parameters<typeof arena.blend>[0];
     options: Parameters<typeof arena.blend>[1];
     reference: ReturnType<typeof blendPoses>;
-  }> = [
+  }[] = [
     {
       label: "single override",
       layers: [{ pose: 1, weight: 0.75 }],

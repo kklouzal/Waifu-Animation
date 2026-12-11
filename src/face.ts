@@ -339,9 +339,7 @@ export function composeFacialExpressions(
   };
 }
 
-export function mixExpressions(
-  layers: Array<{ values: Record<string, number>; weight: number }>
-): Record<string, number> {
+export function mixExpressions(layers: { values: Record<string, number>; weight: number }[]): Record<string, number> {
   const valuesByName = new Map<string, number>();
   const layerList = Array.isArray(layers) ? layers : [];
   for (const layer of layerList) {

@@ -803,7 +803,7 @@ export async function runThreeRuntimeTests(): Promise<void> {
     extractedAxes: ["x", "z"],
     preservedAxes: ["y"]
   };
-  const parityVariants: Array<[string, Record<string, unknown>]> = [
+  const parityVariants: [string, Record<string, unknown>][] = [
     ["stationary residual", residualBase],
     ["director-owned residual", { ...residualBase, owner: "director-xz", support: "director-locomotion" }],
     ["vertical transition", verticalBase],

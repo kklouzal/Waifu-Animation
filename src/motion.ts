@@ -994,13 +994,13 @@ function extractRawMotionTranslation(sample: Vec3, reference: Vec3, axes: Requir
 
 function distributeLoopingRawMotionKeyframes(
   keyframes:
-    | Array<{ value: Vec3; ratio: number; interpolation: "linear" }>
-    | Array<{ value: Quat; ratio: number; interpolation: "linear" }>,
+    | { value: Vec3; ratio: number; interpolation: "linear" }[]
+    | { value: Quat; ratio: number; interpolation: "linear" }[],
   type: "float3" | "quaternion"
 ): void {
   if (keyframes.length < 2) return;
   if (type === "quaternion") {
-    const keys = keyframes as Array<{ value: Quat; ratio: number; interpolation: "linear" }>;
+    const keys = keyframes as { value: Quat; ratio: number; interpolation: "linear" }[];
     const delta = multiplyQuat(keys[0]!.value, invertQuat(keys[keys.length - 1]!.value));
     const firstRatio = keys[0]!.ratio;
     const lastRatio = keys[keys.length - 1]!.ratio;
@@ -1011,7 +1011,7 @@ function distributeLoopingRawMotionKeyframes(
     return;
   }
 
-  const keys = keyframes as Array<{ value: Vec3; ratio: number; interpolation: "linear" }>;
+  const keys = keyframes as { value: Vec3; ratio: number; interpolation: "linear" }[];
   const delta = subVec3(keys[0]!.value, keys[keys.length - 1]!.value);
   const firstRatio = keys[0]!.ratio;
   const lastRatio = keys[keys.length - 1]!.ratio;

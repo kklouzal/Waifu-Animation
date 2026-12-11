@@ -355,11 +355,11 @@ export function runRetargetingTests(): void {
     "right leg should preserve forward local stride instead of twisting inward"
   );
 
-  const realMotusWalkLegSamples: Array<{
+  const realMotusWalkLegSamples: {
     bone: "leftUpperLeg" | "rightUpperLeg" | "leftLowerLeg" | "rightLowerLeg";
     rest: [number, number, number, number];
     sample: [number, number, number, number];
-  }> = [
+  }[] = [
     {
       bone: "leftUpperLeg",
       rest: [0.073705, -0.062139, -0.008584, 0.995305],

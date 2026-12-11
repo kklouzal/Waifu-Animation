@@ -141,7 +141,7 @@ export type RuntimeEvaluationDiagnostic = PoseValidationIssue & {
 export type RuntimeEvaluation = {
   localPose: Pose;
   modelPose: Mat4[];
-  activeLayers: Array<Pick<AnimationLayer, "id" | "time" | "weight" | "targetWeight" | "priority" | "blendMode">>;
+  activeLayers: Pick<AnimationLayer, "id" | "time" | "weight" | "targetWeight" | "priority" | "blendMode">[];
   diagnostics?: RuntimeEvaluationDiagnostic[];
 };
 
