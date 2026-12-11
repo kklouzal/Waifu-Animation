@@ -73,6 +73,7 @@
     "audit": "npm audit --audit-level=low",
     "ci": "npm run check && npm run check:tests && npm run check:bench && npm test && npm run build && npm run audit:shipped-runtime && npm run quality && npm run pack:dry-run",
     "format:check": "prettier --check .",
+    "duplicates": "jscpd --min-tokens 70 --max-lines 100000 --max-size 10mb --format typescript src",
     "knip": "knip --include files,dependencies,unlisted,unresolved,duplicates --reporter compact",
     "lint": "eslint \"src/**/*.ts\" \"tests/**/*.ts\" \"benchmarks/**/*.ts\"",
     "lint:rust": "cargo fmt --check -p waifu-animation-kernel && cargo clippy --locked --target wasm32-unknown-unknown -p waifu-animation-kernel -- -D warnings && cargo clippy --locked --target wasm32-unknown-unknown -p waifu-animation-kernel --features simd -- -D warnings && cargo clippy --locked -p waifu-animation-kernel --all-targets -- -D warnings",
