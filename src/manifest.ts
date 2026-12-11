@@ -11,7 +11,8 @@ import {
   resolveManifestPlaybackWindow,
   type RootMotionPolicy,
   rootCarrierRotationTrackHasYawMotion,
-  rootCarrierTranslationTrackHasMotion
+  rootCarrierTranslationTrackHasMotion,
+  readManifestValidationStatus
 } from "./manifest-clip-helpers.js";
 
 export type { RootMotionPolicy };
@@ -1407,11 +1408,6 @@ function readManifestEntryLabel(entry: AnimationManifestEntry): string | undefin
 function readManifestEntryUrl(entry: AnimationManifestEntry): string | undefined {
   const url = ownValue(entry, "url");
   return isNonEmptyString(url) ? url : undefined;
-}
-
-function readManifestValidationStatus(entry: AnimationManifestEntry): unknown {
-  const validation = ownValue(entry, "validation");
-  return isPlainRecord(validation) ? ownValue(validation, "status") : undefined;
 }
 
 function readManifestValidationReason(entry: AnimationManifestEntry): string | undefined {

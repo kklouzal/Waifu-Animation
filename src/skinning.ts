@@ -1,5 +1,5 @@
 import { type Mat4 } from "./math.js";
-import { finiteOr } from "./numeric-helpers.js";
+import { finiteOr, sanitizeSafeNonNegativeInteger, sanitizeSafePositiveInteger } from "./numeric-helpers.js";
 
 export type SkinningNumericArray = ArrayLike<number>;
 export type SkinningMutableArray = Float32Array | number[];
@@ -763,14 +763,6 @@ function safeAdd(a: number, b: number): number | null {
 function safeMultiply(a: number, b: number): number | null {
   const value = a * b;
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
-}
-
-export function sanitizeSafePositiveInteger(value: number | undefined, fallback: number): number {
-  return Number.isSafeInteger(value) && value! > 0 ? value! : Math.max(1, Math.floor(fallback));
-}
-
-export function sanitizeSafeNonNegativeInteger(value: number | undefined, fallback: number): number {
-  return Number.isSafeInteger(value) && value! >= 0 ? value! : Math.max(0, Math.floor(fallback));
 }
 
 function isSafeArrayLike(value: SkinningNumericArray | undefined): value is SkinningNumericArray {

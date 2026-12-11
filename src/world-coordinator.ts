@@ -4,7 +4,7 @@ import {
   type CharacterControllerSnapshot,
   type CharacterControllerStepResult
 } from "./character-controller.js";
-import { cloneVec3, hashSeed, subVec3, type Transform } from "./math.js";
+import { cloneVec3, hashSeed, subVec3, type Transform, finiteSigned } from "./math.js";
 import {
   CharacterPathFollower,
   type NavigationActorId,
@@ -29,7 +29,7 @@ import {
   type RootMotionWorldAdapter
 } from "./root-motion-authority.js";
 import { isNonEmptyString, isReadonlyArray, isRecord } from "./value-guards.js";
-import { wrapYaw } from "./numeric-helpers.js";
+import { wrapYaw, finitePositive } from "./numeric-helpers.js";
 import { cloneControllerInput } from "./character-shared.js";
 
 export const WORLD_COORDINATOR_SCHEMA_VERSION = 1;
@@ -220,8 +220,8 @@ export class CharacterWorldCoordinator {
       controller: config.controller,
       ...(config.pathFollower !== undefined ? { pathFollower: config.pathFollower } : {}),
       ...(config.rootMotionReconciler !== undefined ? { rootMotionReconciler: config.rootMotionReconciler } : {}),
-      priority: optionalFinite(config.priority, 0),
-      radius: optionalFinitePositive(config.radius, 0.35),
+      priority: finiteSigned(config.priority, 0),
+      radius: finitePositive(config.radius, 0.35),
       randomState: initialActorRandomState(this.config.seed, config.id, config.seed)
     });
   }
@@ -492,7 +492,7 @@ export function resolveWorldCoordinatorConfig(config: WorldCoordinatorConfig = {
   if (!isRecord(config)) throw new Error("world coordinator config must be an object");
   return Object.freeze({
     seed: config.seed ?? DEFAULT_WORLD_COORDINATOR_CONFIG.seed,
-    maxDeltaSeconds: optionalFinitePositive(config.maxDeltaSeconds, DEFAULT_WORLD_COORDINATOR_CONFIG.maxDeltaSeconds)
+    maxDeltaSeconds: finitePositive(config.maxDeltaSeconds, DEFAULT_WORLD_COORDINATOR_CONFIG.maxDeltaSeconds)
   });
 }
 
@@ -661,7 +661,7 @@ function collectReservations(
         key: candidate.key,
         kind: candidate.kind,
         exclusive: candidate.exclusive === false ? false : true,
-        priority: optionalFinite(candidate.priority, 0),
+        priority: finiteSigned(candidate.priority, 0),
         order,
         ...(typeof reason === "string" ? { reason } : {})
       });
@@ -843,14 +843,6 @@ function createIssue(
 
 function compareActorId(a: NavigationActorId, b: NavigationActorId): number {
   return a < b ? -1 : a > b ? 1 : 0;
-}
-
-function optionalFinite(value: number | undefined, fallback: number): number {
-  return value !== undefined && Number.isFinite(value) ? value : fallback;
-}
-
-function optionalFinitePositive(value: number | undefined, fallback: number): number {
-  return value !== undefined && Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
 function isReservationKind(value: unknown): value is WorldCoordinatorReservationKind {

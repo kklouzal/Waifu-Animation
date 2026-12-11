@@ -8,7 +8,7 @@ import {
   type PackedRuntimeAnimationKeyController
 } from "./packed-runtime.js";
 import { type SkinningJob, type SkinningNumericArray, type SkinningWeightMode } from "./skinning.js";
-import { finiteOr } from "./numeric-helpers.js";
+import { finiteOr, safePositiveIntegerOr, safeNonNegativeIntegerOr } from "./numeric-helpers.js";
 
 export const WA_KERNEL_ABI_MAJOR = 1;
 /** Oldest ABI v1 minor accepted by the scalar local-to-model facade. */
@@ -1241,8 +1241,8 @@ export class WasmSkinningContext {
         remaps[index] = finiteOr(options.jointRemaps?.[index], 0);
     }
     const retainedIndices = new Uint32Array(this.cachedBuffer, this.indicesOffset, indexCount);
-    const sourceIndexOffset = safeNonNegativeInteger(options.jointIndexOffset, 0);
-    const sourceIndexStride = safePositiveInteger(options.jointIndexStride, influences);
+    const sourceIndexOffset = safeNonNegativeIntegerOr(options.jointIndexOffset, 0);
+    const sourceIndexStride = safePositiveIntegerOr(options.jointIndexStride, influences);
     for (let vertex = 0; vertex < this.vertexCount; vertex += 1) {
       for (let influence = 0; influence < influences; influence += 1) {
         retainedIndices[vertex * influences + influence] = validPaletteIndex(
@@ -1252,8 +1252,8 @@ export class WasmSkinningContext {
       }
     }
     const retainedWeights = new Float32Array(this.cachedBuffer, this.weightsOffset, weightCount);
-    const sourceWeightOffset = safeNonNegativeInteger(options.jointWeightOffset, 0);
-    const sourceWeightStride = safeNonNegativeInteger(options.jointWeightStride, storedWeightCount);
+    const sourceWeightOffset = safeNonNegativeIntegerOr(options.jointWeightOffset, 0);
+    const sourceWeightStride = safeNonNegativeIntegerOr(options.jointWeightStride, storedWeightCount);
     for (let vertex = 0; vertex < this.vertexCount; vertex += 1) {
       for (let influence = 0; influence < storedWeightCount; influence += 1) {
         retainedWeights[vertex * storedWeightCount + influence] =
@@ -2848,8 +2848,8 @@ function retainedAttributeLayout(
   minimumStride: number
 ): Omit<RetainedSkinningLayout, "length"> {
   return {
-    offset: safeNonNegativeInteger(attribute?.offset, 0),
-    stride: Math.max(minimumStride, safePositiveInteger(attribute?.stride, minimumStride))
+    offset: safeNonNegativeIntegerOr(attribute?.offset, 0),
+    stride: Math.max(minimumStride, safePositiveIntegerOr(attribute?.stride, minimumStride))
   };
 }
 
@@ -2892,14 +2892,6 @@ function requireBoundedPositiveInteger(value: number, label: string, max: number
 
 function safeNumericLength(value: SkinningNumericArray): number {
   return Number.isSafeInteger(value.length) && value.length >= 0 ? value.length : 0;
-}
-
-function safeNonNegativeInteger(value: number | undefined, fallback: number): number {
-  return Number.isSafeInteger(value) && value! >= 0 ? value! : fallback;
-}
-
-function safePositiveInteger(value: number | undefined, fallback: number): number {
-  return Number.isSafeInteger(value) && value! > 0 ? value! : fallback;
 }
 
 function validPaletteIndex(value: number | undefined, paletteLength: number): number {

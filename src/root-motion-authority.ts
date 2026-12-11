@@ -19,7 +19,7 @@ import {
   subVec3
 } from "./math.js";
 import type { RuntimeRootMotionLayerDelta, RuntimeUpdateResult } from "./runtime.js";
-import { isNonEmptyString, isReadonlyArray, isRecord } from "./value-guards.js";
+import { isNonEmptyString, isReadonlyArray, isRecord, compareStrings } from "./value-guards.js";
 import { finiteOr, wrapYaw } from "./numeric-helpers.js";
 
 export const ROOT_MOTION_AUTHORITY_SCHEMA_VERSION = 1;
@@ -1064,9 +1064,9 @@ function compareCarrierCandidates(a: CarrierCandidate, b: CarrierCandidate): num
   if (normalizedWeight !== 0) return normalizedWeight;
   const weight = finiteOr(b.layer?.weight, 0) - finiteOr(a.layer?.weight, 0);
   if (weight !== 0) return weight;
-  const layerId = compareText(a.layer?.id ?? "", b.layer?.id ?? "");
+  const layerId = compareStrings(a.layer?.id ?? "", b.layer?.id ?? "");
   if (layerId !== 0) return layerId;
-  const clipId = compareText(a.layer?.clipId ?? "", b.layer?.clipId ?? "");
+  const clipId = compareStrings(a.layer?.clipId ?? "", b.layer?.clipId ?? "");
   if (clipId !== 0) return clipId;
   const jointIndex = finiteOr(a.layer?.carrier.jointIndex, 0) - finiteOr(b.layer?.carrier.jointIndex, 0);
   if (jointIndex !== 0) return jointIndex;
@@ -1403,8 +1403,4 @@ function pushIssue(
     ...(context.layerId !== undefined ? { layerId: context.layerId } : {}),
     ...(context.clipId !== undefined ? { clipId: context.clipId } : {})
   });
-}
-
-function compareText(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }

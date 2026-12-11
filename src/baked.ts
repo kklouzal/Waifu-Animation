@@ -1,5 +1,5 @@
 import { type Mat4, type Vec3, transformPoint } from "./math.js";
-import { cloneFiniteMat4, cloneFiniteVec3, isFiniteMat4 } from "./numeric-helpers.js";
+import { cloneFiniteMat4, cloneFiniteVec3, isFiniteMat4, sanitizeSafePositiveInteger } from "./numeric-helpers.js";
 import { NO_PARENT, type JointReference, type Skeleton, type SkeletonJoint, resolveJointIndex } from "./skeleton.js";
 
 export type BakedCameraJointPredicate = (joint: SkeletonJoint, index: number, skeleton: Skeleton) => boolean;
@@ -127,7 +127,7 @@ export function updateRigidInstanceMatrixBuffer(
   options: RigidInstanceMatrixBufferOptions = {}
 ): RigidInstanceMatrixBuffer {
   const offset = sanitizeNonNegativeInteger(options.offset, 0);
-  const stride = Math.max(16, sanitizePositiveInteger(options.stride, 16));
+  const stride = Math.max(16, sanitizeSafePositiveInteger(options.stride, 16));
   const count = resolveRigidInstanceCount(modelMatrices, options);
   const requiredLength = computeRigidBufferRequiredLength(count, offset, stride);
   if (requiredLength === undefined)
@@ -247,10 +247,6 @@ function computeRigidBufferRequiredLength(count: number, offset: number, stride:
   return Number.isSafeInteger(required) && required >= 0 && required <= MAX_RIGID_BUFFER_COMPONENTS
     ? required
     : undefined;
-}
-
-function sanitizePositiveInteger(value: number | undefined, fallback: number): number {
-  return Number.isSafeInteger(value) && value! > 0 ? value! : Math.max(1, Math.floor(fallback));
 }
 
 function sanitizeNonNegativeInteger(value: number | undefined, fallback: number): number {

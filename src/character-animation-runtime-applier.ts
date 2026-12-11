@@ -18,7 +18,7 @@ import {
   type LayerBlendMode
 } from "./runtime.js";
 import type { Skeleton } from "./skeleton.js";
-import { isRecord } from "./value-guards.js";
+import { isRecord, compareStrings } from "./value-guards.js";
 import { readBoundedId, readSafeSequence } from "./character-shared.js";
 
 export const CHARACTER_ANIMATION_RUNTIME_APPLIER_SCHEMA_VERSION = 1;
@@ -438,7 +438,7 @@ export class CharacterAnimationRuntimeApplier {
       desiredLayerIds.add(command.runtimeLayerId);
     }
 
-    const staleLayerIds = Array.from(this.#ownedLayers.keys()).sort(compareString);
+    const staleLayerIds = Array.from(this.#ownedLayers.keys()).sort(compareStrings);
     for (const runtimeLayerId of staleLayerIds) {
       if (desiredLayerIds.has(runtimeLayerId) || activeActionLayerIds.has(runtimeLayerId)) continue;
       const state = this.#ownedLayers.get(runtimeLayerId);
@@ -459,13 +459,13 @@ export class CharacterAnimationRuntimeApplier {
 
   snapshot(): CharacterAnimationRuntimeApplierSnapshot {
     const ownedLayers = Array.from(this.#ownedLayers.values())
-      .sort((a, b) => compareString(a.runtimeLayerId, b.runtimeLayerId))
+      .sort((a, b) => compareStrings(a.runtimeLayerId, b.runtimeLayerId))
       .map((layer): CharacterAnimationRuntimeApplierLayerSnapshot => freezeOptionalActionIdentity({ ...layer }));
     const retiringLayers = Array.from(this.#retiringLayers.values())
-      .sort((a, b) => compareString(a.runtimeLayerId, b.runtimeLayerId))
+      .sort((a, b) => compareStrings(a.runtimeLayerId, b.runtimeLayerId))
       .map((layer): CharacterAnimationRuntimeApplierLayerSnapshot => freezeOptionalActionIdentity({ ...layer }));
     const activeActions = Array.from(this.#activeActions.values())
-      .sort((a, b) => compareString(a.identity, b.identity))
+      .sort((a, b) => compareStrings(a.identity, b.identity))
       .map((action): CharacterAnimationRuntimeApplierActionSnapshot => Object.freeze({ ...action }));
     return Object.freeze({
       schemaVersion: CHARACTER_ANIMATION_RUNTIME_APPLIER_SCHEMA_VERSION,
@@ -836,7 +836,7 @@ export class CharacterAnimationRuntimeApplier {
       action.elapsedSeconds += deltaSeconds * speed;
       if (action.elapsedSeconds + EPSILON >= action.durationSeconds) completed.push(action.identity);
     }
-    completed.sort(compareString);
+    completed.sort(compareStrings);
     for (const identity of completed) {
       const action = this.#activeActions.get(identity);
       if (!action) continue;
@@ -890,11 +890,11 @@ export class CharacterAnimationRuntimeApplier {
       },
       this.config.maxIssues
     );
-    const retiringVictims = Array.from(this.#retiringLayers.keys()).slice(0, overflow).sort(compareString);
+    const retiringVictims = Array.from(this.#retiringLayers.keys()).slice(0, overflow).sort(compareStrings);
     for (const runtimeLayerId of retiringVictims) this.#retireOwnedLayer(runtime, runtimeLayerId, 0, "bounded", output);
     overflow -= retiringVictims.length;
     if (overflow <= 0) return;
-    const ownedVictims = Array.from(this.#ownedLayers.keys()).slice(0, overflow).sort(compareString);
+    const ownedVictims = Array.from(this.#ownedLayers.keys()).slice(0, overflow).sort(compareStrings);
     for (const runtimeLayerId of ownedVictims) this.#retireOwnedLayer(runtime, runtimeLayerId, 0, "bounded", output);
   }
 
@@ -1948,19 +1948,13 @@ function compareLayerCommandOrder(a: LayerCommand, b: LayerCommand): number {
   if (sourceDelta !== 0) return sourceDelta;
   const indexDelta = a.sourceIndex - b.sourceIndex;
   if (indexDelta !== 0) return indexDelta;
-  return compareString(a.runtimeLayerId, b.runtimeLayerId);
+  return compareStrings(a.runtimeLayerId, b.runtimeLayerId);
 }
 
 function compareLayerCommandPrecedence(a: LayerCommand, b: LayerCommand): number {
   const priorityDelta = b.priority - a.priority;
   if (priorityDelta !== 0) return priorityDelta;
   return compareLayerCommandOrder(a, b);
-}
-
-function compareString(a: string, b: string): number {
-  if (a < b) return -1;
-  if (a > b) return 1;
-  return 0;
 }
 
 function isReadonlyMap<T>(value: unknown): value is ReadonlyMap<string, T> {

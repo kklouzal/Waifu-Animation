@@ -1,5 +1,11 @@
 import { type Mat4, multiplyMat4 } from "../../src/math.js";
-import { cloneFiniteMat4, finiteOr, isFiniteMat4 } from "../../src/numeric-helpers.js";
+import {
+  cloneFiniteMat4,
+  finiteOr,
+  isFiniteMat4,
+  sanitizeSafeNonNegativeInteger,
+  sanitizeSafePositiveInteger
+} from "../../src/numeric-helpers.js";
 import {
   type SkinningAttributeOutput,
   type SkinningJob,
@@ -19,9 +25,7 @@ import {
   MAX_SKINNING_OUTPUT_COMPONENTS,
   safeRequiredLength,
   resolveAttributeInput,
-  sanitizeSafeNonNegativeInteger,
   sanitizeInfluenceCount,
-  sanitizeSafePositiveInteger,
   isExactFiniteMat4,
   resolveAttributeOutputLayout,
   MAX_SKINNING_PALETTE_MATRICES,

@@ -17,6 +17,7 @@ import { type AnimationClip } from "./clip.js";
 import { type MotionCarrier, type MotionIntervalDelta } from "./motion.js";
 import { type JointMask, type Pose, type PoseValidationIssue, sanitizeBlendThreshold } from "./pose.js";
 import { type Skeleton, createRestPose } from "./skeleton.js";
+import { compareStrings } from "./value-guards.js";
 
 const MAX_RUNTIME_ROOT_MOTION_LOOPS = 10_000;
 
@@ -586,13 +587,7 @@ function compareLayerOrder(
 ): number {
   const priorityDelta = a.priority - b.priority;
   if (priorityDelta !== 0) return priorityDelta;
-  return compareLayerId(a.id, b.id);
-}
-
-function compareLayerId(a: string, b: string): number {
-  if (a < b) return -1;
-  if (a > b) return 1;
-  return 0;
+  return compareStrings(a.id, b.id);
 }
 
 function isLayerActive(layer: AnimationLayer): boolean {
