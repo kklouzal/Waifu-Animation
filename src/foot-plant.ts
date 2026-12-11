@@ -544,8 +544,7 @@ export function solveStationarySupport(
   const sides = [input.left, input.right] as const;
   const sideTelemetry = new Map<StationarySupportContactSide, StationarySupportSideSolveTelemetry>();
   const footInput: FootPlantLegInput[] = [];
-  const floorGuardCandidates: Array<{ id: StationarySupportContactSide; height: number; input: FootPlantLegInput }> =
-    [];
+  const floorGuardCandidates: { id: StationarySupportContactSide; height: number; input: FootPlantLegInput }[] = [];
   const requestedRoot = [0, 0, 0] as Vec3;
   let activeCount = 0;
   let verticalSupportCount = 0;

@@ -1,5 +1,5 @@
 import { type Mat4 } from "./math.js";
-import { finiteOr } from "./numeric-helpers.js";
+import { finiteOr, sanitizeSafeNonNegativeInteger, sanitizeSafePositiveInteger } from "./numeric-helpers.js";
 
 export type SkinningNumericArray = ArrayLike<number>;
 export type SkinningMutableArray = Float32Array | number[];
@@ -80,14 +80,14 @@ export type SkinningMatrixPaletteOptions = {
   out?: Mat4[];
 };
 
-type AttributeInputLayout = Required<SkinningAttributeInput>;
-type AttributeOutputLayout = Required<SkinningAttributeOutput>;
+export type AttributeInputLayout = Required<SkinningAttributeInput>;
+export type AttributeOutputLayout = Required<SkinningAttributeOutput>;
 
 const MAX_SKINNING_INFLUENCES = 256;
-const MAX_SKINNING_OUTPUT_COMPONENTS = 16_777_216;
+export const MAX_SKINNING_OUTPUT_COMPONENTS = 16_777_216;
 const MAX_SKINNING_VALIDATION_COMPONENTS = 1_000_000;
 const MAX_SKINNING_REPORTED_INDEX_ISSUES = 16;
-const MAX_SKINNING_PALETTE_MATRICES = 65_536;
+export const MAX_SKINNING_PALETTE_MATRICES = 65_536;
 
 export function validateSkinningJob(job: SkinningJob): SkinningValidationIssue[] {
   const issues: SkinningValidationIssue[] = [];
@@ -578,7 +578,7 @@ function resolveValidationPaletteLength(job: SkinningJob): number {
   return 1;
 }
 
-function sanitizeVertexCount(
+export function sanitizeVertexCount(
   value: number | undefined,
   positions: SkinningAttributeInput | undefined,
   outputs: readonly (SkinningAttributeOutput | undefined)[] = []
@@ -602,7 +602,7 @@ function sanitizeRequestedVertexCount(
   return inferVec3CountFromAttribute(positions);
 }
 
-function sanitizeInfluenceCount(value: number | undefined): number {
+export function sanitizeInfluenceCount(value: number | undefined): number {
   if (!Number.isSafeInteger(value) || value! <= 0) return 1;
   return Math.min(value!, MAX_SKINNING_INFLUENCES);
 }
@@ -631,7 +631,7 @@ function inferIndexedVertexCount(
   return Math.max(0, Math.floor((length - offset - requiredPerVertex) / stride) + 1);
 }
 
-function resolveAttributeInput(input: SkinningAttributeInput): AttributeInputLayout {
+export function resolveAttributeInput(input: SkinningAttributeInput): AttributeInputLayout {
   return {
     data: input.data,
     offset: sanitizeSafeNonNegativeInteger(input.offset, 0),
@@ -639,7 +639,7 @@ function resolveAttributeInput(input: SkinningAttributeInput): AttributeInputLay
   };
 }
 
-function resolveAttributeOutputLayout(
+export function resolveAttributeOutputLayout(
   output: SkinningAttributeOutput | undefined
 ): Omit<AttributeOutputLayout, "data"> {
   return {
@@ -648,7 +648,7 @@ function resolveAttributeOutputLayout(
   };
 }
 
-function isExactFiniteMat4(matrix: SkinningNumericArray | undefined): matrix is SkinningNumericArray {
+export function isExactFiniteMat4(matrix: SkinningNumericArray | undefined): matrix is SkinningNumericArray {
   if (matrix?.length !== 16) return false;
   for (let index = 0; index < 16; index += 1) {
     if (!Number.isFinite(matrix[index]) || !Number.isFinite(Math.fround(matrix[index]!))) return false;
@@ -656,11 +656,11 @@ function isExactFiniteMat4(matrix: SkinningNumericArray | undefined): matrix is 
   return true;
 }
 
-function outputRegionsOverlap(a: AttributeOutputLayout, b: AttributeOutputLayout, vertexCount: number): boolean {
+export function outputRegionsOverlap(a: AttributeOutputLayout, b: AttributeOutputLayout, vertexCount: number): boolean {
   return stridedStorageOverlap(a.data, a.offset, a.stride, 3, b.data, b.offset, b.stride, 3, vertexCount);
 }
 
-function stridedStorageOverlap(
+export function stridedStorageOverlap(
   a: SkinningNumericArray,
   aOffset: number,
   aStride: number,
@@ -729,7 +729,7 @@ function maxVertexCountForOutputAllocation(output?: SkinningAttributeOutput): nu
   return Math.floor((MAX_SKINNING_OUTPUT_COMPONENTS - offset - 3) / stride) + 1;
 }
 
-function safeRequiredLength(
+export function safeRequiredLength(
   vertexCount: number,
   offset: number,
   stride: number,
@@ -765,18 +765,10 @@ function safeMultiply(a: number, b: number): number | null {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-function sanitizeSafePositiveInteger(value: number | undefined, fallback: number): number {
-  return Number.isSafeInteger(value) && value! > 0 ? value! : Math.max(1, Math.floor(fallback));
-}
-
-function sanitizeSafeNonNegativeInteger(value: number | undefined, fallback: number): number {
-  return Number.isSafeInteger(value) && value! >= 0 ? value! : Math.max(0, Math.floor(fallback));
-}
-
 function isSafeArrayLike(value: SkinningNumericArray | undefined): value is SkinningNumericArray {
   return !!value && Number.isSafeInteger(value.length) && value.length >= 0;
 }
 
-function safeArrayLength(value: SkinningNumericArray | undefined): number {
+export function safeArrayLength(value: SkinningNumericArray | undefined): number {
   return isSafeArrayLike(value) ? value.length : 0;
 }

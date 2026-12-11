@@ -90,15 +90,15 @@ These remain shipped and runtime-reachable by design:
 - Three.js/VRM adaptation, `Object3D`/`BufferGeometry`, renderer uploads, materials, and app integration;
 - memory view refresh, handle ownership, and public object materialization outside retained hot loops.
 
-### Remaining shipped TypeScript numeric APIs (explicit debt, not a retained-runtime fallback)
+### Remaining shipped TypeScript numeric code
 
-The legacy direct APIs in `src/clip-sampling.ts`, `src/pose.ts`, `src/skeleton.ts`, `src/packed-runtime.ts`, `src/skinning.ts`, and `src/ik-core.ts` still contain scalar algorithms because broad public API consumers and the existing non-backend `AnimationRuntime` constructor depend on their synchronous signatures. `src/runtime.ts` still has its standalone TypeScript evaluation path when constructed without a backend, and root-motion interval sampling is TypeScript-owned. These paths are not reachable from `createWasmAnimationRuntime`/`WasmAnimationRuntimeBackend`, but they are still package-reachable code debt. Removing them safely requires a separately versioned facade migration rather than silently retaining them as fallback. The next library slice should require an initialized backend/context for `AnimationRuntime`, move direct numeric references under `tests/support`, and replace standalone pose/skeleton/skinning exports with context-bound adapters.
+The package root exports no TypeScript clip-sampling, pose-composition, hierarchy-propagation, skinning, or IK execution (`scripts/audit-shipped-runtime.mjs` enforces this), and `AnimationRuntime` requires a WASM backend. Internal scalar code remains only where it is not part of the per-frame runtime: `src/clip-sampling.ts` (stateless clip/track sampling for offline motion extraction, raw-animation tooling, asset validation, and Three clip conversion), root-motion interval sampling in `src/motion.ts`, and the IK solvers in `src/ik-core.ts` behind `applyThreeTwoBoneIk`.
 
 Source-basis callbacks must be baked into packed clips before entering the mandatory runtime. Retained runtime diagnostics must use an explicit offline/reference evaluation path; requesting diagnostics does not switch execution backend.
 
 ### Test-only references
 
-Differential oracles remain under `tests/wasm-kernel-fixtures.ts`, `tests/wasm-kernel-contract.test.ts`, and `tests/wasm-procedural-corrections.test.ts`. They call the legacy direct APIs only as test references. They are excluded by `package.json#files` and are not imported from shipped `src/`.
+Scalar differential references live under `tests/reference/**` and keep only their execution paths; types, validation, and shared helpers are imported from `src`. `tests/wasm-kernel-contract.test.ts`, `tests/wasm-procedural-corrections.test.ts`, and `benchmarks/wasm-kernel-baseline.ts` compare the kernel against them. They are excluded by `package.json#files` and are not imported from shipped `src/`.
 
 ## Validation and benchmark contract
 

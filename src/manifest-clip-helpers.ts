@@ -205,3 +205,8 @@ function exactRootMotionAxes(value: unknown, expected: readonly string[]): boole
   const sortedExpected = [...expected].sort();
   return actual.length === sortedExpected.length && actual.every((axis, index) => axis === sortedExpected[index]);
 }
+
+export function readManifestValidationStatus(entry: object): unknown {
+  const validation = ownValue(entry, "validation");
+  return isPlainRecord(validation) ? ownValue(validation, "status") : undefined;
+}

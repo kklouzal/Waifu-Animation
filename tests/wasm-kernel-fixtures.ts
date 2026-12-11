@@ -1,11 +1,5 @@
 import type { AnimationClip, Mat4, Skeleton, SkinningJob } from "./test-api.js";
-import {
-  ReferenceAnimationRuntime as Runtime,
-  createSkeleton,
-  quatFromAxisAngle,
-  sanitizeQuaternionTrackValues,
-  toFloat32Array
-} from "./test-api.js";
+import { createSkeleton, quatFromAxisAngle, sanitizeQuaternionTrackValues, toFloat32Array } from "./test-api.js";
 
 export type WasmKernelSyntheticOptions = {
   jointCount?: number;
@@ -64,27 +58,6 @@ export function createWasmKernelSyntheticFixture(options: WasmKernelSyntheticOpt
       aimJoint: Math.min(3, jointCount - 1)
     }
   };
-}
-
-export function createWasmKernelRuntime(fixture: WasmKernelSyntheticFixture): Runtime {
-  const runtime = new Runtime(fixture.skeleton, { blendThreshold: 0.01 });
-  runtime.setLayer("base", fixture.clip, { weight: 1, targetWeight: 1, loop: true, priority: 0 });
-  runtime.setLayer("overlay", fixture.overlayClip, {
-    weight: 0.35,
-    targetWeight: 0.35,
-    loop: true,
-    priority: 1,
-    mask: fixture.upperBodyMask
-  });
-  runtime.setLayer("additive", fixture.additiveClip, {
-    weight: 0.2,
-    targetWeight: 0.2,
-    loop: true,
-    priority: 2,
-    blendMode: "additive",
-    mask: fixture.additiveMask
-  });
-  return runtime;
 }
 
 export function createSkinningJobForModelPose(

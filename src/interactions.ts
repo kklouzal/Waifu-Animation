@@ -5,9 +5,9 @@ import {
   type CharacterItemId,
   type CharacterSocketId
 } from "./character-controller.js";
-import { type Transform, clamp, cloneQuat, cloneTransform, cloneVec3 } from "./math.js";
+import { type Transform, clamp, cloneQuat, cloneTransform, cloneVec3, finiteSigned } from "./math.js";
 import type { WorldCoordinatorReservationGrant, WorldCoordinatorReservationRequest } from "./world-coordinator.js";
-import { isNonEmptyString, isReadonlyArray, isRecord } from "./value-guards.js";
+import { isNonEmptyString, isReadonlyArray, isRecord, compareStrings } from "./value-guards.js";
 
 export const CHARACTER_INTERACTIONS_SCHEMA_VERSION = 1;
 export const INTERACTION_COORDINATOR_SCHEMA_VERSION = 1;
@@ -425,7 +425,7 @@ export class CharacterSocketRegistry {
 
   list(): CharacterSocketDefinition[] {
     return [...this.sockets.values()]
-      .sort((a, b) => compareId(a.id, b.id))
+      .sort((a, b) => compareStrings(a.id, b.id))
       .map((socket) => cloneSocketDefinition(socket));
   }
 }
@@ -454,7 +454,7 @@ export class InteractionResourceRegistry {
 
   list(): InteractableResourceDefinition[] {
     return [...this.resources.values()]
-      .sort((a, b) => compareId(a.id, b.id))
+      .sort((a, b) => compareStrings(a.id, b.id))
       .map((resource) => cloneResourceDefinition(resource));
   }
 }
@@ -659,11 +659,11 @@ export class CharacterInteractionCoordinator {
   }
 
   private sortedActors(): ActorRuntime[] {
-    return [...this.actors.values()].sort((a, b) => compareId(a.actorId, b.actorId));
+    return [...this.actors.values()].sort((a, b) => compareStrings(a.actorId, b.actorId));
   }
 
   private sortedResourceStates(): MutableResourceState[] {
-    return [...this.resourceStates.values()].sort((a, b) => compareId(a.id, b.id));
+    return [...this.resourceStates.values()].sort((a, b) => compareStrings(a.id, b.id));
   }
 
   private startInteraction(
@@ -1577,7 +1577,7 @@ function resolveInteractionRequest(
     commandId,
     resourceId,
     ...(socketId !== undefined ? { socketId } : {}),
-    priority: optionalFinite(request.priority, 0),
+    priority: finiteSigned(request.priority, 0),
     reservationGrants: sanitizeReservationGrants(
       request.reservationGrants,
       issues,
@@ -2158,7 +2158,7 @@ function cloneStringList(values: readonly string[], label: string): string[] {
 function cloneMetadata(metadata: InteractionMetadata): InteractionMetadata {
   if (!isRecord(metadata)) throw new Error("interaction metadata must be an object");
   const cloned: Record<string, InteractionMetadataValue> = {};
-  for (const key of Object.keys(metadata).sort(compareId)) {
+  for (const key of Object.keys(metadata).sort(compareStrings)) {
     const value = metadata[key];
     if (typeof value === "string" || typeof value === "boolean") cloned[key] = value;
     else if (typeof value === "number" && Number.isFinite(value)) cloned[key] = value;
@@ -2238,8 +2238,8 @@ function cloneMachineSnapshot(machine: InteractionMachineRuntime): InteractionAc
     ...(machine.timings !== undefined
       ? { timings: cloneTimingConfig(machine.timings, `interaction machine ${machine.commandId}`) }
       : {}),
-    emittedKeys: [...machine.emittedKeys].sort(compareId),
-    appliedKeys: [...machine.appliedKeys].sort(compareId)
+    emittedKeys: [...machine.emittedKeys].sort(compareStrings),
+    appliedKeys: [...machine.appliedKeys].sort(compareStrings)
   };
 }
 
@@ -2289,7 +2289,7 @@ function machineFromSnapshot(
     ...(snapshot.socketId !== undefined
       ? { socketId: requiredNonEmptyString(snapshot.socketId, "interaction machine socketId") }
       : {}),
-    priority: optionalFinite(snapshot.priority, 0),
+    priority: finiteSigned(snapshot.priority, 0),
     phaseIndex: snapshot.phaseIndex,
     phaseElapsedSeconds: snapshot.phaseElapsedSeconds,
     totalElapsedSeconds: snapshot.totalElapsedSeconds,
@@ -2440,21 +2440,13 @@ function requiredNonEmptyString(value: unknown, label: string): string {
   return value;
 }
 
-function optionalFinite(value: number | undefined, fallback: number): number {
-  return value !== undefined && Number.isFinite(value) ? value : fallback;
-}
-
 function compareResolvedRequest(a: ResolvedInteractionRequest, b: ResolvedInteractionRequest): number {
   if (a.priority !== b.priority) return b.priority - a.priority;
-  return compareId(a.actorId, b.actorId);
+  return compareStrings(a.actorId, b.actorId);
 }
 
 function sortedUnion(a: readonly string[], b: readonly string[]): string[] {
-  return [...new Set([...a, ...b])].sort(compareId);
-}
-
-function compareId(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
+  return [...new Set([...a, ...b])].sort(compareStrings);
 }
 
 function issuesForActor(issues: readonly InteractionIssue[], actorId: CharacterActorId): InteractionIssue[] {

@@ -527,12 +527,12 @@ function summarizeRootMotionResult(result: ReturnType<RootMotionReconciler["reco
 type CoordinatorRootMotionSummary = {
   tick: number;
   order: string[];
-  actors: Array<{
+  actors: {
     id: string;
     rootSequence: number | undefined;
     consumed: { displacement: Vec3; yawDelta: number } | null;
     issues: string[];
-  }>;
+  }[];
 };
 
 function summarizeCoordinatorRootMotion(

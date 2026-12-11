@@ -66,25 +66,24 @@ export function finitePositive(value: number | undefined, fallback: number): num
   return value !== undefined && Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
-export function sanitizePositiveInteger(value: number | undefined, fallback: number): number {
-  return Number.isInteger(value) && value! > 0 ? value! : fallback;
+/** Returns `value` when it is a positive safe integer, otherwise `fallback` unchanged. */
+export function safePositiveIntegerOr(value: number | undefined, fallback: number): number {
+  return Number.isSafeInteger(value) && value! > 0 ? value! : fallback;
 }
 
-export function sanitizeNonNegativeInteger(value: number | undefined, fallback: number): number {
-  return Number.isInteger(value) && value! >= 0 ? value! : fallback;
+/** Returns `value` when it is a non-negative safe integer, otherwise `fallback` unchanged. */
+export function safeNonNegativeIntegerOr(value: number | undefined, fallback: number): number {
+  return Number.isSafeInteger(value) && value! >= 0 ? value! : fallback;
 }
 
-export function sanitizePositiveIntegerWithFlooredFallback(value: number | undefined, fallback: number): number {
-  const resolvedFallback = Math.max(1, Math.floor(fallback));
-  return Number.isInteger(value) && value! > 0 ? value! : resolvedFallback;
+/** Returns `value` when it is a positive safe integer, otherwise `fallback` floored and raised to at least 1. */
+export function sanitizeSafePositiveInteger(value: number | undefined, fallback: number): number {
+  return Number.isSafeInteger(value) && value! > 0 ? value! : Math.max(1, Math.floor(fallback));
 }
 
-export function sanitizeNonNegativeIntegerWithFlooredFallbackOrZero(
-  value: number | undefined,
-  fallback: number
-): number {
-  if (value === undefined) return Math.max(0, Math.floor(fallback));
-  return Number.isInteger(value) && value >= 0 ? value : 0;
+/** Returns `value` when it is a non-negative safe integer, otherwise `fallback` floored and raised to at least 0. */
+export function sanitizeSafeNonNegativeInteger(value: number | undefined, fallback: number): number {
+  return Number.isSafeInteger(value) && value! >= 0 ? value! : Math.max(0, Math.floor(fallback));
 }
 
 /** Wraps a yaw angle to [-PI, PI); non-finite input maps to 0 and -0 is normalized to 0. */

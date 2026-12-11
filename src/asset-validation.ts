@@ -27,7 +27,8 @@ import {
   duplicatedManifestIds,
   isRootCarrierTranslationTrack,
   resolveManifestPlaybackWindow,
-  rootCarrierTranslationTrackHasMotion
+  rootCarrierTranslationTrackHasMotion,
+  readManifestValidationStatus
 } from "./manifest-clip-helpers.js";
 import { cloneNormalizedQuat, dotQuat } from "./math.js";
 import { type Skeleton, resolveJointIndex } from "./skeleton.js";
@@ -119,7 +120,7 @@ async function validateAnimationManifestEntryWithStructure(
   options: AnimationAssetValidationOptions,
   structuralIssues: AnimationAssetValidationIssue[]
 ): Promise<AnimationAssetValidationEntry> {
-  const validationStatus = isPlainRecord(entry) ? readValidationStatus(entry) : undefined;
+  const validationStatus = isPlainRecord(entry) ? readManifestValidationStatus(entry) : undefined;
   if (validationStatus === "rejected" || validationStatus === "quarantined") {
     return buildRejectedEntry(
       entry,
@@ -148,7 +149,7 @@ export function inspectAnimationAsset(
   const id = readEntryId(entry);
   const structuralIssues = inspectManifestEntryStructure(entry);
   const clipIssues = validateClip(clip, skeleton).map((issue) => toAssetIssue(id, issue));
-  const requestedStatus = readValidationStatus(entry);
+  const requestedStatus = readManifestValidationStatus(entry);
   const validationStatusIssues =
     requestedStatus === "rejected" || requestedStatus === "quarantined"
       ? inspectManifestValidationStatusIssues(entry, requestedStatus)
@@ -410,7 +411,7 @@ function inspectManifestEntryStructure(entry: AnimationManifestEntry): Animation
   if (format !== WAIFU_ANIMATION_BINARY_FORMAT) {
     issues.push({ id, severity: "error", message: `${id} has unsupported format ${formatUnknownValue(format)}` });
   }
-  const validationStatus = readValidationStatus(entry);
+  const validationStatus = readManifestValidationStatus(entry);
   if (isInvalidAssetValidationStatus(validationStatus)) {
     issues.push({
       id,
@@ -617,11 +618,6 @@ const MAX_MANIFEST_STRING_ARRAY_LENGTH = 1_024;
 
 function readOwnString(value: object, field: string): string | null {
   return readString(ownValue(value, field));
-}
-
-function readValidationStatus(entry: AnimationManifestEntry): unknown {
-  const validation = ownValue(entry, "validation");
-  return isPlainRecord(validation) ? ownValue(validation, "status") : undefined;
 }
 
 function readValidationReason(entry: AnimationManifestEntry): string | null {

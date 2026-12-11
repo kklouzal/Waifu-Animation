@@ -7,7 +7,7 @@ import {
 } from "three";
 import { type MatrixLike, type RigidInstanceMatrixOptions, updateRigidInstanceMatrixBuffer } from "./baked.js";
 import { crossVec3, normalizeVec3, scaleVec3, type Vec3 } from "./math.js";
-import { finiteOr, finitePositive } from "./numeric-helpers.js";
+import { finiteOr, finitePositive, safePositiveIntegerOr, safeNonNegativeIntegerOr } from "./numeric-helpers.js";
 import { type SkinningJob, type SkinningNumericArray } from "./skinning.js";
 import type { WasmSkinningContext, WasmSkinningRunResult } from "./wasm-kernel.js";
 
@@ -426,8 +426,8 @@ function resolveThreeRigidInstanceBufferCapacity(
   options: Pick<ThreeRigidInstanceMatricesOptions, "offset" | "stride">,
   attributeCount?: number
 ): number {
-  const offset = sanitizeNonNegativeInteger(options.offset, 0);
-  const stride = Math.max(16, sanitizePositiveInteger(options.stride, 16));
+  const offset = safeNonNegativeIntegerOr(options.offset, 0);
+  const stride = Math.max(16, safePositiveIntegerOr(options.stride, 16));
   const componentCapacity = buffer.length >= offset + 16 ? Math.floor((buffer.length - offset - 16) / stride) + 1 : 0;
   return attributeCount === undefined
     ? componentCapacity
@@ -452,8 +452,8 @@ function resolveThreeDebugSource(
     if (source.normalized || !(source.array instanceof Float32Array)) {
       return resolveThreeDebugSource(flattenThreeAttribute(source), offset, stride ?? source.itemSize);
     }
-    const resolvedOffset = sanitizeNonNegativeInteger(offset, 0);
-    const resolvedStride = sanitizePositiveInteger(stride, source.itemSize);
+    const resolvedOffset = safeNonNegativeIntegerOr(offset, 0);
+    const resolvedStride = safePositiveIntegerOr(stride, source.itemSize);
     return {
       data: source.array,
       offset: resolvedOffset,
@@ -465,8 +465,8 @@ function resolveThreeDebugSource(
     if (source.normalized || !(source.data.array instanceof Float32Array)) {
       return resolveThreeDebugSource(flattenThreeAttribute(source), offset, stride ?? source.itemSize);
     }
-    const resolvedOffset = sanitizeNonNegativeInteger(offset, source.offset);
-    const resolvedStride = sanitizePositiveInteger(stride, source.data.stride);
+    const resolvedOffset = safeNonNegativeIntegerOr(offset, source.offset);
+    const resolvedStride = safePositiveIntegerOr(stride, source.data.stride);
     return {
       data: source.data.array,
       offset: resolvedOffset,
@@ -474,8 +474,8 @@ function resolveThreeDebugSource(
       count: inferThreeVec3Count(source.data.array, resolvedOffset, resolvedStride)
     };
   }
-  const resolvedOffset = sanitizeNonNegativeInteger(offset, 0);
-  const resolvedStride = sanitizePositiveInteger(stride, 3);
+  const resolvedOffset = safeNonNegativeIntegerOr(offset, 0);
+  const resolvedStride = safePositiveIntegerOr(stride, 3);
   return {
     data: source ?? [],
     offset: resolvedOffset,
@@ -581,14 +581,6 @@ function orthogonalVector(normal: Vec3): Vec3 {
         ? [0, 1, 0]
         : [0, 0, 1];
   return normalizeVec3(crossVec3(normal, axis), [0, 1, 0]);
-}
-
-function sanitizePositiveInteger(value: number | undefined, fallback: number): number {
-  return Number.isSafeInteger(value) && value! > 0 ? value! : fallback;
-}
-
-function sanitizeNonNegativeInteger(value: number | undefined, fallback: number): number {
-  return Number.isSafeInteger(value) && value! >= 0 ? value! : fallback;
 }
 
 function finiteFloat32(value: number): number {

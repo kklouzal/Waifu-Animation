@@ -687,7 +687,21 @@ function sampleLoopingIntervalDelta(
   toSeconds: number,
   options: MotionSampleOptions
 ): Transform {
-  const duration = finiteMotionDuration(clip.duration);
+  return accumulateLoopingIntervalDelta(finiteMotionDuration(clip.duration), fromSeconds, toSeconds, (localTime) =>
+    sampleClipCarrierAtLocalTime(skeleton, clip, localTime, options)
+  );
+}
+
+/**
+ * Composes the carrier delta over a looping [from, to] interval: the partial span to the loop end, whole loops
+ * (repeated by squaring), then the remainder from the loop start. `sampleAt` reads the carrier at a local time.
+ */
+function accumulateLoopingIntervalDelta(
+  duration: number,
+  fromSeconds: number,
+  toSeconds: number,
+  sampleAt: (localTime: number) => Transform
+): Transform {
   let remaining = toSeconds - fromSeconds;
   if (duration <= 0 || !Number.isFinite(remaining) || remaining <= EPSILON) return identityTransform();
 
@@ -702,13 +716,8 @@ function sampleLoopingIntervalDelta(
     accumulated = composeCarrierDelta(
       accumulated,
       carrierTransformDelta(
-        sampleClipCarrierAtLocalTime(skeleton, clip, startLocal, options),
-        sampleClipCarrierAtLocalTime(
-          skeleton,
-          clip,
-          Math.abs(endLocal - duration) <= EPSILON ? duration : endLocal,
-          options
-        )
+        sampleAt(startLocal),
+        sampleAt(Math.abs(endLocal - duration) <= EPSILON ? duration : endLocal)
       )
     );
     remaining = remainingAfterFirstSpan;
@@ -721,26 +730,14 @@ function sampleLoopingIntervalDelta(
     if (fullLoops > 0) {
       accumulated = composeCarrierDelta(
         accumulated,
-        repeatCarrierDelta(
-          carrierTransformDelta(
-            sampleClipCarrierAtLocalTime(skeleton, clip, 0, options),
-            sampleClipCarrierAtLocalTime(skeleton, clip, duration, options)
-          ),
-          fullLoops
-        )
+        repeatCarrierDelta(carrierTransformDelta(sampleAt(0), sampleAt(duration)), fullLoops)
       );
       remaining = remainingAfterRepeatedLoops(remaining, duration, fullLoops);
     }
   }
 
   if (remaining > EPSILON) {
-    accumulated = composeCarrierDelta(
-      accumulated,
-      carrierTransformDelta(
-        sampleClipCarrierAtLocalTime(skeleton, clip, 0, options),
-        sampleClipCarrierAtLocalTime(skeleton, clip, remaining, options)
-      )
-    );
+    accumulated = composeCarrierDelta(accumulated, carrierTransformDelta(sampleAt(0), sampleAt(remaining)));
   }
 
   return accumulated;
@@ -997,13 +994,13 @@ function extractRawMotionTranslation(sample: Vec3, reference: Vec3, axes: Requir
 
 function distributeLoopingRawMotionKeyframes(
   keyframes:
-    | Array<{ value: Vec3; ratio: number; interpolation: "linear" }>
-    | Array<{ value: Quat; ratio: number; interpolation: "linear" }>,
+    | { value: Vec3; ratio: number; interpolation: "linear" }[]
+    | { value: Quat; ratio: number; interpolation: "linear" }[],
   type: "float3" | "quaternion"
 ): void {
   if (keyframes.length < 2) return;
   if (type === "quaternion") {
-    const keys = keyframes as Array<{ value: Quat; ratio: number; interpolation: "linear" }>;
+    const keys = keyframes as { value: Quat; ratio: number; interpolation: "linear" }[];
     const delta = multiplyQuat(keys[0]!.value, invertQuat(keys[keys.length - 1]!.value));
     const firstRatio = keys[0]!.ratio;
     const lastRatio = keys[keys.length - 1]!.ratio;
@@ -1014,7 +1011,7 @@ function distributeLoopingRawMotionKeyframes(
     return;
   }
 
-  const keys = keyframes as Array<{ value: Vec3; ratio: number; interpolation: "linear" }>;
+  const keys = keyframes as { value: Vec3; ratio: number; interpolation: "linear" }[];
   const delta = subVec3(keys[0]!.value, keys[keys.length - 1]!.value);
   const firstRatio = keys[0]!.ratio;
   const lastRatio = keys[keys.length - 1]!.ratio;
@@ -1297,55 +1294,11 @@ function sampleLoopingMotionTracksIntervalDelta(
   fromSeconds: number,
   toSeconds: number
 ): Transform {
-  const duration = finiteMotionDuration(motion.duration);
-  let remaining = toSeconds - fromSeconds;
-  if (duration <= 0 || !Number.isFinite(remaining) || remaining <= EPSILON) return identityTransform();
-
-  let accumulated = identityTransform();
-  let startLocal = euclideanModulo(fromSeconds, duration);
-  if (duration - startLocal <= EPSILON) startLocal = 0;
-
-  const firstSpan = Math.min(remaining, duration - startLocal);
-  const remainingAfterFirstSpan = remaining - firstSpan;
-  if (firstSpan > EPSILON && remainingAfterFirstSpan < remaining) {
-    const endLocal = startLocal + firstSpan;
-    accumulated = composeCarrierDelta(
-      accumulated,
-      carrierTransformDelta(
-        sampleMotionTracksAtLocalTime(motion, startLocal),
-        sampleMotionTracksAtLocalTime(motion, Math.abs(endLocal - duration) <= EPSILON ? duration : endLocal)
-      )
-    );
-    remaining = remainingAfterFirstSpan;
-  }
-
-  if (remaining > EPSILON) {
-    const loopQuotient = remaining / duration;
-    const fullLoops =
-      loopQuotient === Number.POSITIVE_INFINITY ? Number.MAX_VALUE : Math.floor((remaining + EPSILON) / duration);
-    if (fullLoops > 0) {
-      accumulated = composeCarrierDelta(
-        accumulated,
-        repeatCarrierDelta(
-          carrierTransformDelta(
-            sampleMotionTracksAtLocalTime(motion, 0),
-            sampleMotionTracksAtLocalTime(motion, duration)
-          ),
-          fullLoops
-        )
-      );
-      remaining = remainingAfterRepeatedLoops(remaining, duration, fullLoops);
-    }
-  }
-
-  if (remaining > EPSILON) {
-    accumulated = composeCarrierDelta(
-      accumulated,
-      carrierTransformDelta(sampleMotionTracksAtLocalTime(motion, 0), sampleMotionTracksAtLocalTime(motion, remaining))
-    );
-  }
-
-  return sanitizeMotionTransform(accumulated);
+  return sanitizeMotionTransform(
+    accumulateLoopingIntervalDelta(finiteMotionDuration(motion.duration), fromSeconds, toSeconds, (localTime) =>
+      sampleMotionTracksAtLocalTime(motion, localTime)
+    )
+  );
 }
 
 function repeatCarrierDelta(delta: Transform, count: number): Transform {

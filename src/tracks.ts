@@ -8,6 +8,7 @@ import {
   slerpQuat,
   type Quat
 } from "./math.js";
+import { isRecord } from "./value-guards.js";
 
 export type UserTrackType = "float" | "float2" | "float3" | "float4" | "quaternion";
 export type UserTrackInterpolation = "linear" | "step";
@@ -141,7 +142,7 @@ export function defaultUserTrackValue<T extends UserTrackType>(type: T): UserTra
 
 export function validateRawUserTrack(raw: RawUserTrack): UserTrackValidationIssue[] {
   const issues: UserTrackValidationIssue[] = [];
-  if (!isObjectRecord(raw)) {
+  if (!isRecord(raw)) {
     issues.push({ field: "track", message: "raw user track must be an object" });
     return issues;
   }
@@ -162,7 +163,7 @@ export function validateRawUserTrack(raw: RawUserTrack): UserTrackValidationIssu
   let previousRatio = -1;
   for (let index = 0; index < keyframes.length; index += 1) {
     const key = keyframes[index] as Partial<RawUserTrackKeyframe> | undefined;
-    if (!isObjectRecord(key)) {
+    if (!isRecord(key)) {
       issues.push({ key: index, field: "keyframes", message: "keyframe must be an object" });
       continue;
     }
@@ -187,7 +188,7 @@ export function validateRawUserTrack(raw: RawUserTrack): UserTrackValidationIssu
 
 export function validateUserTrack(track: UserTrack): UserTrackValidationIssue[] {
   const issues: UserTrackValidationIssue[] = [];
-  if (!isObjectRecord(track)) {
+  if (!isRecord(track)) {
     issues.push({ field: "track", message: "user track must be an object" });
     return issues;
   }
@@ -737,10 +738,6 @@ function isArrayLikeNumberValue(value: unknown, length: number): value is ArrayL
   if (value === null || typeof value !== "object") return false;
   const candidate = value as { length?: unknown };
   return typeof candidate.length === "number" && candidate.length === length;
-}
-
-function isObjectRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
 }
 
 function trackValidationError(label: string, issues: readonly UserTrackValidationIssue[]): Error {

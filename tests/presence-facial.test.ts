@@ -683,7 +683,12 @@ export function runFacialAnimationTests(): void {
 }
 
 /** Blink onsets and inter-blink intervals over `minutes` at 60 fps, with optional triggers every `triggerEveryMs`. */
-function simulateBlinks(seed: string, minutes: number, attentiveness: number, triggerEveryMs = 0): { perMinute: number; intervals: number[] } {
+function simulateBlinks(
+  seed: string,
+  minutes: number,
+  attentiveness: number,
+  triggerEveryMs = 0
+): { perMinute: number; intervals: number[] } {
   const blink = new BlinkScheduler(seed, 0);
   const intervals: number[] = [];
   let count = 0;
@@ -712,7 +717,10 @@ function runBlinkRateTests(): void {
   const seeds = ["rate-a", "rate-b", "rate-c", "rate-d"];
   const resting = seeds.map((seed) => simulateBlinks(seed, 30, 0.5));
   for (const run of resting) {
-    assert.ok(run.perMinute >= 8 && run.perMinute <= 14, `spontaneous blinks should sit at a resting human rate, got ${run.perMinute}/min`);
+    assert.ok(
+      run.perMinute >= 8 && run.perMinute <= 14,
+      `spontaneous blinks should sit at a resting human rate, got ${run.perMinute}/min`
+    );
   }
   const intervals = resting[0]!.intervals;
   const quantile = (p: number) => intervals[Math.floor(p * (intervals.length - 1))]!;
@@ -739,8 +747,14 @@ function runBlinkRateTests(): void {
   // A triggered blink takes the place of the next spontaneous one: triggers every 6 s
   // (10/min on their own) lift the total well below resting + 10.
   const triggered = seeds.reduce((sum, seed) => sum + simulateBlinks(seed, 30, 0.5, 6000).perMinute, 0) / seeds.length;
-  assert.ok(triggered > restingRate && triggered < restingRate + 7, `triggers should restart the spontaneous timer, got ${triggered}/min`);
+  assert.ok(
+    triggered > restingRate && triggered < restingRate + 7,
+    `triggers should restart the spontaneous timer, got ${triggered}/min`
+  );
   const restart = new BlinkScheduler("restart", 0);
   restart.trigger(5000, 110);
-  assert.ok(restart.state.nextAtMs >= restart.state.holdUntilMs + 800, "a triggered blink should restart the spontaneous interval");
+  assert.ok(
+    restart.state.nextAtMs >= restart.state.holdUntilMs + 800,
+    "a triggered blink should restart the spontaneous interval"
+  );
 }

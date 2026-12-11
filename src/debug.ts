@@ -416,12 +416,8 @@ function rotationDelta(a: Transform | undefined, b: Transform | undefined): numb
   const aRotation = a?.rotation;
   const bRotation = b?.rotation;
   if (!isValidMetricRotation(aRotation) || !isValidMetricRotation(bRotation)) return undefined;
-  const dot = Math.abs(dotQuat(normalizedMetricRotation(aRotation), normalizedMetricRotation(bRotation)));
+  const dot = Math.abs(dotQuat(normalizeQuat(aRotation), normalizeQuat(bRotation)));
   return 2 * Math.acos(Math.min(1, dot));
-}
-
-function normalizedMetricRotation(rotation: Quat): Quat {
-  return normalizeQuat(rotation);
 }
 
 function vec3Delta(

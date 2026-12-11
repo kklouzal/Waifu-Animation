@@ -432,7 +432,7 @@ export type TrackMetadataForSampling = {
   sourceRestChildDirection?: ArrayLike<number>;
 };
 
-export function isNormalizedHumanoidDeltaRotationTrack(track: { rotationSpace?: string }): boolean {
+function isNormalizedHumanoidDeltaRotationTrack(track: { rotationSpace?: string }): boolean {
   return track.rotationSpace === "normalized-humanoid-delta";
 }
 

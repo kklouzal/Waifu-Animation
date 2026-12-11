@@ -537,7 +537,7 @@ export function assertFiniteModelSpaceSampleError(
   }
 }
 
-export function assertFiniteSampleErrorMetric(metric: { rms: number; max: number }, label: string): void {
+function assertFiniteSampleErrorMetric(metric: { rms: number; max: number }, label: string): void {
   assert.ok(Number.isFinite(metric.rms), `${label} RMS should be finite`);
   assert.ok(Number.isFinite(metric.max), `${label} max should be finite`);
 }

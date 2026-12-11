@@ -1,4 +1,4 @@
-// Internal structural guards shared by the validation and runtime modules; not part of the package root.
+// Internal structural guards and comparators shared by the validation and runtime modules; not part of the package root.
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -35,4 +35,11 @@ export function isDenseArray(value: readonly unknown[]): boolean {
     if (!Object.prototype.hasOwnProperty.call(value, index)) return false;
   }
   return true;
+}
+
+/** Code-unit order string comparator for deterministic sorts (not locale-aware). */
+export function compareStrings(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
 }

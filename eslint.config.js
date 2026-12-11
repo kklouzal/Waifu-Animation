@@ -27,7 +27,9 @@ export default tseslint.config(
           varsIgnorePattern: "^_"
         }
       ],
-      "@typescript-eslint/consistent-type-imports": ["error", { prefer: "type-imports" }]
+      "@typescript-eslint/consistent-type-imports": ["error", { prefer: "type-imports" }],
+      // Adopted from strictTypeChecked/stylisticTypeChecked; the remaining rules are declined (see docs/validation.md).
+      "@typescript-eslint/array-type": "error"
     }
   },
   {

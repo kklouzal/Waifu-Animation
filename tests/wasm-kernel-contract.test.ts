@@ -8,7 +8,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { AnimationSamplingContext, sampleClipToPose, sampleClipToPoseWithContext } from "./reference/clip-sampling.js";
+import { AnimationSamplingContext, sampleClipToPoseWithContext } from "./reference/clip-sampling.js";
+import { sampleClipToPose } from "../src/clip-sampling.js";
 import { additiveDeltaPose, applyAdditivePose, blendPoses, clonePose, normalizePose } from "./reference/pose.js";
 import { buildSkinningMatrixPalette, skinVertices } from "./reference/skinning.js";
 import type { WaifuAnimationWasmKernel } from "./test-api.js";
@@ -1402,12 +1403,12 @@ function assertWasmPoseJobsParity(kernel: WaifuAnimationWasmKernel): void {
   extraMask[10] = Number.POSITIVE_INFINITY;
   arena.writeMask(3, extraMask);
 
-  const blendCases: Array<{
+  const blendCases: {
     label: string;
     layers: Parameters<typeof arena.blend>[0];
     options: Parameters<typeof arena.blend>[1];
     reference: ReturnType<typeof blendPoses>;
-  }> = [
+  }[] = [
     {
       label: "single override",
       layers: [{ pose: 1, weight: 0.75 }],

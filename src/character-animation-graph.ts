@@ -9,7 +9,7 @@ import {
   type CharacterPosturePhase
 } from "./character-controller.js";
 import { EPSILON, clamp, clamp01, euclideanModulo } from "./math.js";
-import { isNonEmptyString, isRecord } from "./value-guards.js";
+import { isNonEmptyString, isRecord, isReadonlyArray } from "./value-guards.js";
 
 export const CHARACTER_ANIMATION_GRAPH_SCHEMA_VERSION = 1;
 
@@ -1207,7 +1207,7 @@ function sanitizeControllerEvents(
   value: readonly CharacterControllerEvent[],
   issues: CharacterAnimationGraphIssue[]
 ): readonly CharacterControllerEvent[] {
-  if (isArrayValue(value)) return value;
+  if (isReadonlyArray(value)) return value;
   issues.push({
     type: "input-rejected",
     field: "animation.events",
@@ -1221,7 +1221,7 @@ function sanitizeControllerTransitions(
   value: readonly CharacterAnimationTransition[],
   issues: CharacterAnimationGraphIssue[]
 ): readonly CharacterAnimationTransition[] {
-  if (isArrayValue(value)) return value;
+  if (isReadonlyArray(value)) return value;
   issues.push({
     type: "input-rejected",
     field: "animation.transitions",
@@ -1476,10 +1476,6 @@ function requiredFiniteInRange(value: number, min: number, max: number, label: s
   if (!Number.isFinite(value) || value < min || value > max) {
     throw new Error(`character animation graph ${label} must be finite in [${min}, ${max}]`);
   }
-}
-
-function isArrayValue(value: unknown): boolean {
-  return Array.isArray(value);
 }
 
 function isBoundedNonEmptyString(value: unknown): value is string {

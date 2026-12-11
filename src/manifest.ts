@@ -11,7 +11,8 @@ import {
   resolveManifestPlaybackWindow,
   type RootMotionPolicy,
   rootCarrierRotationTrackHasYawMotion,
-  rootCarrierTranslationTrackHasMotion
+  rootCarrierTranslationTrackHasMotion,
+  readManifestValidationStatus
 } from "./manifest-clip-helpers.js";
 
 export type { RootMotionPolicy };
@@ -1330,9 +1331,7 @@ export function usableManifestClips(manifest: AnimationManifest): AnimationManif
   return clips.filter((entry) => !manifestRejectionIssue(entry, duplicateIds));
 }
 
-export function rejectedAnimationReport(
-  manifest: AnimationManifest
-): Array<{ id: string; label?: string; reason: string }> {
+export function rejectedAnimationReport(manifest: AnimationManifest): { id: string; label?: string; reason: string }[] {
   const clips = readManifestClips(manifest) ?? [];
   const duplicateIds = duplicatedManifestIds(clips);
   return clips
@@ -1407,11 +1406,6 @@ function readManifestEntryLabel(entry: AnimationManifestEntry): string | undefin
 function readManifestEntryUrl(entry: AnimationManifestEntry): string | undefined {
   const url = ownValue(entry, "url");
   return isNonEmptyString(url) ? url : undefined;
-}
-
-function readManifestValidationStatus(entry: AnimationManifestEntry): unknown {
-  const validation = ownValue(entry, "validation");
-  return isPlainRecord(validation) ? ownValue(validation, "status") : undefined;
 }
 
 function readManifestValidationReason(entry: AnimationManifestEntry): string | undefined {
