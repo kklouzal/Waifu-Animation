@@ -14,8 +14,9 @@ export {
 export type { AnimationAction } from "three";
 export * from "../src/index.js";
 
-// Scalar numeric implementations are test-only differential references.
-export { clonePose, normalizePose, blendPoses, additiveDeltaPose, applyAdditivePose } from "./reference/pose.js";
+// Scalar numeric references for differential tests: test-only implementations under ./reference, plus
+// internal src scalar paths (offline clip sampling, Three-adapter IK) that the package root does not export.
+export { clonePose, blendPoses, additiveDeltaPose, applyAdditivePose } from "./reference/pose.js";
 export { localToModelPose, updateLocalToModelPoseRange } from "./reference/skeleton.js";
 export {
   samplePackedRuntimeAnimationToPose,
@@ -28,13 +29,10 @@ export { buildSkinningMatrixPalette, skinVertices } from "./reference/skinning.j
 
 export {
   AnimationSamplingContext,
-  sampleClipToPose,
   sampleClipToPoseAtRatio,
-  sampleClipToPoseWithContext,
-  sampleRatioToTime,
-  sampleTime,
-  sampleTrack
+  sampleClipToPoseWithContext
 } from "./reference/clip-sampling.js";
+export { sampleClipToPose, sampleTime, sampleTrack } from "../src/clip-sampling.js";
 export {
   createHumanoidLookAtAimChain,
   modelCorrectionToLocalPostCorrection,
@@ -42,6 +40,6 @@ export {
   solveTwoBoneIk,
   solveTwoBoneIkCorrections,
   solveTwoBoneIkModel
-} from "./reference/ik-core.js";
+} from "../src/ik-core.js";
 
 export * from "../src/motion.js";

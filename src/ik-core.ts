@@ -108,7 +108,7 @@ export type TwoBoneIkCorrectionResult = TwoBoneIkResult & {
   correctedLowerDirection: Vec3;
 };
 
-export type ModelJointTransform = Mat4 | Transform;
+type ModelJointTransform = Mat4 | Transform;
 
 export type TwoBoneIkModelInput = {
   /** Root/start joint model-space matrix or decomposed model transform. */
@@ -228,7 +228,7 @@ export type ApplyAimIkChildToParentChainResult = ApplyAimIkChainResult & {
   updatedTo: number;
 };
 
-export type HumanoidLookAtAimBone = "head" | "neck" | "upperChest" | "chest" | "spine";
+type HumanoidLookAtAimBone = "head" | "neck" | "upperChest" | "chest" | "spine";
 
 export type HumanoidLookAtAimChainOptions = {
   bones?: readonly HumanoidLookAtAimBone[];

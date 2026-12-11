@@ -3,12 +3,8 @@ import { additiveDeltaPose, applyAdditivePose, blendPoses, clonePose, normalizeP
 import { localToModelPose } from "../tests/reference/skeleton.js";
 import { samplePackedRuntimeAnimationToPose } from "../tests/reference/packed-runtime.js";
 import { skinVertices } from "../tests/reference/skinning.js";
-import {
-  applyAimIkModelCorrection,
-  applyTwoBoneIkLocalCorrections,
-  solveAimIk,
-  solveTwoBoneIkModel
-} from "../tests/reference/ik-core.js";
+import { applyAimIkModelCorrection, applyTwoBoneIkLocalCorrections } from "../tests/reference/ik-core.js";
+import { solveAimIk, solveTwoBoneIkModel } from "../src/ik-core.js";
 import os from "node:os";
 import process from "node:process";
 import { existsSync, readFileSync } from "node:fs";

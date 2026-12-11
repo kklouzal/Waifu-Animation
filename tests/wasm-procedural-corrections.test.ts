@@ -1,4 +1,4 @@
-import { solveAimIk, solveTwoBoneIkModel } from "./reference/ik-core.js";
+import { solveAimIk, solveTwoBoneIkModel } from "../src/ik-core.js";
 import { applyAimIkModelCorrection, applyTwoBoneIkLocalCorrections } from "./reference/ik-core.js";
 import assert from "node:assert/strict";
 

@@ -66,27 +66,6 @@ export function finitePositive(value: number | undefined, fallback: number): num
   return value !== undefined && Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
-export function sanitizePositiveInteger(value: number | undefined, fallback: number): number {
-  return Number.isInteger(value) && value! > 0 ? value! : fallback;
-}
-
-export function sanitizeNonNegativeInteger(value: number | undefined, fallback: number): number {
-  return Number.isInteger(value) && value! >= 0 ? value! : fallback;
-}
-
-export function sanitizePositiveIntegerWithFlooredFallback(value: number | undefined, fallback: number): number {
-  const resolvedFallback = Math.max(1, Math.floor(fallback));
-  return Number.isInteger(value) && value! > 0 ? value! : resolvedFallback;
-}
-
-export function sanitizeNonNegativeIntegerWithFlooredFallbackOrZero(
-  value: number | undefined,
-  fallback: number
-): number {
-  if (value === undefined) return Math.max(0, Math.floor(fallback));
-  return Number.isInteger(value) && value >= 0 ? value : 0;
-}
-
 /** Wraps a yaw angle to [-PI, PI); non-finite input maps to 0 and -0 is normalized to 0. */
 export function wrapYaw(value: number): number {
   if (!Number.isFinite(value)) return 0;

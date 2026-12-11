@@ -1,6 +1,5 @@
 import {
   type Quat,
-  type Mat4,
   type Transform,
   type Vec3,
   EPSILON,
@@ -20,75 +19,43 @@ import {
   resolveTrackJointIndex,
   validateClip
 } from "../../src/clip.js";
-import { sampleClipToPose } from "./clip-sampling.js";
-import { type MotionCarrier, sampleMotionIntervalDelta } from "../../src/motion.js";
+import { sampleClipToPose } from "../../src/clip-sampling.js";
+import { sampleMotionIntervalDelta } from "../../src/motion.js";
+import { additiveDeltaPose, applyAdditivePose, blendPoses, clonePose, normalizePose, validatePose } from "./pose.js";
 import {
   type JointMask,
   type JointMaskValidationIssue,
   type Pose,
   type PoseValidationIssue,
-  additiveDeltaPose,
-  applyAdditivePose,
-  blendPoses,
-  clonePose,
-  normalizePose,
   sanitizeBlendThreshold,
-  validateJointMask,
-  validatePose
-} from "./pose.js";
-import { type Skeleton, createRestPose, localToModelPose } from "./skeleton.js";
+  validateJointMask
+} from "../../src/pose.js";
+import { localToModelPose } from "./skeleton.js";
+import { type Skeleton, createRestPose } from "../../src/skeleton.js";
+import {
+  type AnimationLayer,
+  type AnimationLayerOptions,
+  type AnimationRuntimeBackendEvaluation,
+  type CrossfadeOptions,
+  type LayerBlendMode,
+  type RuntimeEvaluateOptions,
+  type RuntimeEvaluation,
+  type RuntimeEvaluationDiagnostic,
+  type RuntimeRootMotionLayerDelta,
+  type RuntimeUpdateOptions,
+  type RuntimeUpdateResult
+} from "../../src/runtime.js";
 
 const MAX_RUNTIME_ROOT_MOTION_LOOPS = 10_000;
 
-export type LayerBlendMode = "override" | "additive";
-
-export type AnimationLayer = {
-  id: string;
-  clip: AnimationClip;
-  time: number;
-  weight: number;
-  targetWeight: number;
-  fadeSpeed: number;
-  speed: number;
-  priority: number;
-  loop: boolean;
-  blendMode: LayerBlendMode;
-  motionCarrier?: MotionCarrier;
-  mask?: JointMask;
-  sourceBasisQuaternion?: (humanBone: string, jointIndex: number) => ArrayLike<number> | null | undefined;
-};
-
-export type AnimationLayerOptions = Partial<Omit<AnimationLayer, "id" | "clip" | "time">> & {
-  time?: number;
-};
-
-export type CrossfadeOptions = AnimationLayerOptions & {
-  /** Reset the target layer's time and current weight before fading in. Defaults to true for new layers and false when replacing the same id. */
-  resetTime?: boolean;
-  /** When true and `mask` is omitted, clear any mask previously stored on the target layer. */
-  clearMask?: boolean;
-  /** When true and `motionCarrier` is omitted, clear any motion carrier previously stored on the target layer. */
-  clearMotionCarrier?: boolean;
-  /** When true and `sourceBasisQuaternion` is omitted, clear any source-basis resolver previously stored on the target layer. */
-  clearSourceBasisQuaternion?: boolean;
-  /** Optional source override layer ids to fade out. Defaults to all same-priority override layers except the target. */
-  fromIds?: readonly string[];
-  /** Override layer ids to keep active even when they match the crossfade scope. */
-  excludeIds?: readonly string[];
-  /** Disable automatic fade-out of matching source override layers. */
-  fadeOutExisting?: boolean;
-};
-
-export type AnimationRuntimeOptions = {
+type AnimationRuntimeOptions = {
   /** Ozz-style rest-pose fallback threshold for override blending. */
   blendThreshold?: number;
   /** Retained evaluation backend. Mandatory-runtime factories always supply one; omission preserves the legacy direct API. */
   backend?: AnimationRuntimeBackend;
 };
 
-export type AnimationRuntimeBackendEvaluation = Pick<RuntimeEvaluation, "localPose" | "modelPose">;
-
-export type AnimationRuntimeBackendSnapshot = {
+type AnimationRuntimeBackendSnapshot = {
   kind: string;
   state: "ready" | "fallback" | "disposed";
   reason?: string;
@@ -100,7 +67,7 @@ export type AnimationRuntimeBackendSnapshot = {
 };
 
 /** Retained numeric evaluation boundary. Scheduling remains owned by AnimationRuntime. */
-export interface AnimationRuntimeBackend {
+interface AnimationRuntimeBackend {
   readonly skeleton: Skeleton;
   setLayer(layer: AnimationLayer, previous?: AnimationLayer): void;
   removeLayer(id: string): void;
@@ -109,138 +76,6 @@ export interface AnimationRuntimeBackend {
   snapshot(): AnimationRuntimeBackendSnapshot;
   reset?(): void;
   dispose(): void;
-}
-
-export type RuntimeUpdateOptions = {
-  /** Collect an explicit blended motion-carrier interval delta for this update. */
-  collectRootMotion?: boolean;
-};
-
-export type RuntimeRootMotionLayerDelta = {
-  id: string;
-  clipId: string;
-  priority: number;
-  weight: number;
-  normalizedWeight: number;
-  fromTime: number;
-  toTime: number;
-  carrier: { jointIndex: number; joint: string };
-  delta: Transform;
-};
-
-export type RuntimeUpdateResult = {
-  rootMotionDelta: Transform;
-  rootMotionLayers: RuntimeRootMotionLayerDelta[];
-};
-
-export type RuntimeEvaluateOptions = {
-  /** Collect pose validation diagnostics for sampled layers and the composed local pose. */
-  diagnostics?: boolean;
-};
-
-export type RuntimeEvaluationDiagnostic = PoseValidationIssue & {
-  stage: "sample" | "mask" | "final";
-  layerId?: string;
-  clipId?: string;
-  track?: number;
-  sample?: number;
-  property?: string;
-};
-
-export type RuntimeEvaluation = {
-  localPose: Pose;
-  modelPose: Mat4[];
-  activeLayers: Array<Pick<AnimationLayer, "id" | "time" | "weight" | "targetWeight" | "priority" | "blendMode">>;
-  diagnostics?: RuntimeEvaluationDiagnostic[];
-};
-
-export type LocomotionBlendLayerInput = {
-  id?: string;
-  clip?: Pick<AnimationClip, "duration">;
-  duration?: number;
-  weight?: number;
-  time?: number;
-};
-
-export type LocomotionPlaybackSyncOptions = {
-  /** Optional Ozz blend-sample style parameter used to derive triangular walk/jog/run weights. */
-  blendRatio?: number;
-  /** Shared normalized cycle phase used to report synchronized local times. Defaults to 0. */
-  phase?: number;
-};
-
-export type LocomotionPlaybackSyncLayer = {
-  id: string;
-  duration: number;
-  weight: number;
-  normalizedWeight: number;
-  playbackSpeed: number;
-  time: number;
-  ratio: number;
-  active: boolean;
-};
-
-export type LocomotionPlaybackSynchronization = {
-  synchronizedDuration: number;
-  totalWeight: number;
-  activeWeight: number;
-  phase: number;
-  layers: LocomotionPlaybackSyncLayer[];
-};
-
-export function computeLocomotionBlendWeights(blendRatio: number, layerCount: number): number[] {
-  if (!Number.isInteger(layerCount) || layerCount <= 0) return [];
-  if (layerCount === 1) return [1];
-  const ratio = clamp01(Number.isFinite(blendRatio) ? blendRatio : 0);
-  const interval = 1 / (layerCount - 1);
-  const weights: number[] = [];
-  for (let index = 0; index < layerCount; index += 1) {
-    const center = index * interval;
-    weights.push(Math.max(0, (interval - Math.abs(ratio - center)) * (layerCount - 1)));
-  }
-  return weights;
-}
-
-export function synchronizeLocomotionPlayback(
-  layers: readonly LocomotionBlendLayerInput[],
-  options: LocomotionPlaybackSyncOptions = {}
-): LocomotionPlaybackSynchronization {
-  const weights =
-    options.blendRatio === undefined ? null : computeLocomotionBlendWeights(options.blendRatio, layers.length);
-  const phase = clamp01(Number.isFinite(options.phase) ? options.phase! : 0);
-  const durations = layers.map(readLocomotionLayerDuration);
-  const rawWeights = layers.map((layer, index) => finiteNonNegative(weights?.[index] ?? layer.weight, 0));
-  const totalWeightStats = readFiniteNonNegativeWeightStats(rawWeights);
-  const activeWeights: number[] = [];
-  const activeDurations: number[] = [];
-
-  for (let index = 0; index < layers.length; index += 1) {
-    const duration = durations[index]!;
-    const weight = rawWeights[index]!;
-    if (weight <= EPSILON || duration <= EPSILON) continue;
-    activeWeights.push(weight);
-    activeDurations.push(duration);
-  }
-
-  const activeWeightStats = readFiniteNonNegativeWeightStats(activeWeights);
-  const activeWeight = activeWeightStats.total;
-  const synchronizedDuration = weightedFiniteNonNegativeAverage(activeDurations, activeWeights, activeWeightStats);
-  const outputLayers = layers.map((layer, index): LocomotionPlaybackSyncLayer => {
-    const duration = durations[index]!;
-    const weight = rawWeights[index]!;
-    return {
-      id: layer.id ?? String(index),
-      duration,
-      weight,
-      normalizedWeight: normalizeFiniteNonNegativeWeight(weight, totalWeightStats),
-      playbackSpeed: synchronizedDuration > EPSILON && duration > EPSILON ? duration / synchronizedDuration : 0,
-      time: duration > EPSILON ? duration * phase : 0,
-      ratio: phase,
-      active: weight > EPSILON && duration > EPSILON
-    };
-  });
-
-  return { synchronizedDuration, totalWeight: totalWeightStats.total, activeWeight, phase, layers: outputLayers };
 }
 
 export class AnimationRuntime {
@@ -568,10 +403,6 @@ function canInheritLayerClipMetadata(existing: AnimationLayer | undefined, clip:
   return existing !== undefined && (existing.clip === clip || existing.clip.id === clip.id);
 }
 
-function readLocomotionLayerDuration(layer: LocomotionBlendLayerInput): number {
-  return finiteNonNegative(layer.duration ?? layer.clip?.duration, 0);
-}
-
 type FiniteNonNegativeWeightStats = {
   total: number;
   max: number;
@@ -595,26 +426,6 @@ function normalizeFiniteNonNegativeWeight(weight: number, stats: FiniteNonNegati
   const safeWeight = finiteNonNegative(weight, 0);
   if (!(safeWeight > 0) || !(stats.total > EPSILON) || !(stats.max > 0) || !(stats.scaledTotal > 0)) return 0;
   return safeWeight / stats.max / stats.scaledTotal;
-}
-
-function weightedFiniteNonNegativeAverage(
-  values: readonly number[],
-  weights: readonly number[],
-  stats: FiniteNonNegativeWeightStats
-): number {
-  if (!(stats.max > 0) || !(stats.scaledTotal > EPSILON)) return 0;
-  let maxValue = 0;
-  for (const value of values) maxValue = Math.max(maxValue, finiteNonNegative(value, 0));
-  if (!(maxValue > 0)) return 0;
-
-  let scaledAverage = 0;
-  for (let index = 0; index < values.length; index += 1) {
-    const value = finiteNonNegative(values[index], 0);
-    const normalizedWeight = normalizeFiniteNonNegativeWeight(weights[index] ?? 0, stats);
-    scaledAverage += (value / maxValue) * normalizedWeight;
-  }
-  const average = maxValue * scaledAverage;
-  return Number.isFinite(average) ? average : Number.MAX_VALUE;
 }
 
 function sanitizeLayerState(layer: AnimationLayer): AnimationLayer {

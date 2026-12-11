@@ -8,7 +8,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { AnimationSamplingContext, sampleClipToPose, sampleClipToPoseWithContext } from "./reference/clip-sampling.js";
+import { AnimationSamplingContext, sampleClipToPoseWithContext } from "./reference/clip-sampling.js";
+import { sampleClipToPose } from "../src/clip-sampling.js";
 import { additiveDeltaPose, applyAdditivePose, blendPoses, clonePose, normalizePose } from "./reference/pose.js";
 import { buildSkinningMatrixPalette, skinVertices } from "./reference/skinning.js";
 import type { WaifuAnimationWasmKernel } from "./test-api.js";
