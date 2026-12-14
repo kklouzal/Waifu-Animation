@@ -39,3 +39,4 @@ export * from "./navigation.js";
 export * from "./world-coordinator.js";
 export * from "./root-motion-authority.js";
 export * from "./wasm-kernel.js";
+export { buildPackedRuntimeAnimation, type PackedRuntimeAnimation } from "./packed-runtime.js";
