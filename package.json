@@ -42,6 +42,7 @@
     "dist/navigation.{d.ts,js}",
     "dist/numeric-helpers.{d.ts,js}",
     "dist/packed-runtime.{d.ts,js}",
+    "dist/packed-validation.{d.ts,js}",
     "dist/pose.{d.ts,js}",
     "dist/procedural.{d.ts,js}",
     "dist/raw-animation.{d.ts,js}",

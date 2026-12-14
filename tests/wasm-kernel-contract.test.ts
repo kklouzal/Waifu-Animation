@@ -223,6 +223,7 @@ async function assertWasmLocalToModelParity(): Promise<void> {
   assertWasmPackedSamplingParity(kernel);
   assertReleasedKernelMemoryIsReused(kernel);
   assertPackedClipAssetUpload(kernel);
+  assertPreparedPackedClips(kernel);
   assertWasmSkinningParity(kernel);
   assertWasmAnimationRuntimeParity(kernel);
   await assertSimdDifferentialParity(kernel);
@@ -785,6 +786,53 @@ function assertPackedClipAssetUpload(kernel: WaifuAnimationWasmKernel): void {
   assert.throws(() => kernel.createPackedClipAsset(fixture.skeleton, oneStep.animation), /must contain finite numbers/);
   assert.equal(separate.destroy(), WaKernelStatus.Ok);
   assert.equal(oneStep.destroy(), WaKernelStatus.Ok);
+}
+
+/**
+ * A clip prepared with its packed form (built elsewhere) binds without building or validating it again and samples the
+ * same pose as an unprepared clip; a mismatched or invalid form is refused when prepared; a released one is built again.
+ */
+function assertPreparedPackedClips(kernel: WaifuAnimationWasmKernel): void {
+  const fixture = createWasmKernelSyntheticFixture({ jointCount: 9, keyCount: 23, vertexCount: 0, phase: 0.37 });
+  const calls = { built: 0, prepared: 0 };
+  const counting = Object.create(kernel) as WaifuAnimationWasmKernel;
+  counting.createPackedClipAssetFromClip = (skeleton, clip) => {
+    calls.built += 1;
+    return kernel.createPackedClipAssetFromClip(skeleton, clip);
+  };
+  counting.createPackedClipAsset = (skeleton, animation) => {
+    calls.prepared += 1;
+    return kernel.createPackedClipAsset(skeleton, animation);
+  };
+  const pose = (prepare: boolean): number[] => {
+    const backend = createWasmAnimationRuntimeBackend(counting, fixture.skeleton, { maxLayers: 2 });
+    if (prepare) backend.preparePackedClip(fixture.clip, buildPackedRuntimeAnimation(fixture.clip, fixture.skeleton));
+    const runtime = new AnimationRuntime(backend);
+    runtime.setLayer("base", fixture.clip, { weight: 1, targetWeight: 1, loop: true, time: 0.41 });
+    const sampled = runtime
+      .evaluate()
+      .localPose.flatMap((transform) => [...transform.translation, ...transform.rotation]);
+    runtime.dispose();
+    return sampled;
+  };
+  const unprepared = pose(false);
+  assert.deepEqual(calls, { built: 1, prepared: 0 });
+  assert.deepEqual(pose(true), unprepared, "a prepared clip samples the pose an unprepared one does");
+  assert.deepEqual(calls, { built: 1, prepared: 1 }, "a prepared clip binds from its packed form");
+
+  const backend = createWasmAnimationRuntimeBackend(counting, fixture.skeleton, { maxLayers: 2 });
+  const other = buildPackedRuntimeAnimation(fixture.overlayClip, fixture.skeleton);
+  assert.throws(() => backend.preparePackedClip(fixture.clip, other), /was not built from clip/);
+  const invalid = buildPackedRuntimeAnimation(fixture.clip, fixture.skeleton);
+  invalid.values[1] = Number.NaN;
+  assert.throws(() => backend.preparePackedClip(fixture.clip, invalid), /invalid for this skeleton/);
+  backend.preparePackedClip(fixture.clip, buildPackedRuntimeAnimation(fixture.clip, fixture.skeleton));
+  backend.releasePreparedPackedClip(fixture.clip);
+  const runtime = new AnimationRuntime(backend);
+  runtime.setLayer("base", fixture.clip, { weight: 1, targetWeight: 1, loop: true });
+  runtime.evaluate();
+  assert.deepEqual(calls, { built: 2, prepared: 1 }, "a released prepared form is built again");
+  runtime.dispose();
 }
 
 /**

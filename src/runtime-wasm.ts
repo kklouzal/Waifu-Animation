@@ -10,6 +10,8 @@ import type {
 } from "./runtime.js";
 import { AnimationRuntime } from "./runtime.js";
 import type { Skeleton } from "./skeleton.js";
+import { type PackedRuntimeAnimation, validatePackedRuntimeAnimation } from "./packed-runtime.js";
+import { markPackedAnimationValidated } from "./packed-validation.js";
 import {
   copyModelPoseViewToMat4Array,
   loadWaifuAnimationWasmKernel,
@@ -62,6 +64,7 @@ export class WasmAnimationRuntimeBackend implements AnimationRuntimeBackend {
   private readonly arena: WasmPoseArenaContext;
   private readonly bindings = new Map<string, LayerBinding>();
   private readonly assets = new Map<AnimationClip, SharedClipAsset>();
+  private readonly prepared = new WeakMap<AnimationClip, PackedRuntimeAnimation>();
   private readonly freeSlots: number[];
   private readonly freeMaskSlots: number[];
   private readonly compositionA: number;
@@ -114,6 +117,36 @@ export class WasmAnimationRuntimeBackend implements AnimationRuntimeBackend {
       this.releaseBinding(layer.id, binding);
       throw error;
     }
+  }
+
+  /**
+   * Takes `packed`, buildPackedRuntimeAnimation(clip, skeleton) made elsewhere (in a worker, say), for `clip`'s asset:
+   * it is validated against this skeleton now, so binding the clip later uploads it without building or validating it
+   * on that frame. The backend owns `packed` from here: callers must not change its buffers. A clip prepared again
+   * takes the new form; a clip never prepared is built when it is first bound.
+   */
+  preparePackedClip(clip: AnimationClip, packed: PackedRuntimeAnimation): void {
+    if (this.disposed) throw new Error("WASM animation runtime backend is disposed");
+    if (
+      packed.id !== clip.id ||
+      packed.duration !== clip.duration ||
+      packed.loop !== (clip.loop ?? false) ||
+      packed.keyControllers.length !== clip.tracks.length
+    ) {
+      throw new Error(`packed runtime animation ${packed.id} was not built from clip ${clip.id}`);
+    }
+    const issues = validatePackedRuntimeAnimation(packed, this.skeleton);
+    if (issues.length > 0) {
+      throw new Error(
+        `packed runtime animation is invalid for this skeleton: ${issues.map((issue) => issue.message).join("; ")}`
+      );
+    }
+    this.prepared.set(clip, packed);
+  }
+
+  /** Drops `clip`'s prepared form (a bound asset keeps its own until released); it is built when next bound. */
+  releasePreparedPackedClip(clip: AnimationClip): void {
+    this.prepared.delete(clip);
   }
 
   removeLayer(id: string): void {
@@ -280,7 +313,12 @@ export class WasmAnimationRuntimeBackend implements AnimationRuntimeBackend {
       existing.references += 1;
       return existing;
     }
-    const shared = { clip, asset: this.kernel.createPackedClipAssetFromClip(this.skeleton, clip), references: 1 };
+    const prepared = this.prepared.get(clip);
+    if (prepared) markPackedAnimationValidated(prepared, this.skeleton);
+    const asset = prepared
+      ? this.kernel.createPackedClipAsset(this.skeleton, prepared)
+      : this.kernel.createPackedClipAssetFromClip(this.skeleton, clip);
+    const shared = { clip, asset, references: 1 };
     this.assets.set(clip, shared);
     return shared;
   }

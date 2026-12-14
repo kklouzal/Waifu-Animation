@@ -7,6 +7,7 @@ import {
   type PackedRuntimeAnimation,
   type PackedRuntimeAnimationKeyController
 } from "./packed-runtime.js";
+import { markPackedAnimationValidated, takePackedAnimationValidation } from "./packed-validation.js";
 import { type SkinningJob, type SkinningNumericArray, type SkinningWeightMode } from "./skinning.js";
 import { finiteOr, safePositiveIntegerOr, safeNonNegativeIntegerOr } from "./numeric-helpers.js";
 
@@ -717,7 +718,7 @@ export class WaifuAnimationWasmKernel {
     const validation = validateWaifuAnimationKernelExports(this.exports, WA_KERNEL_FEATURE_RETAINED_PACKED_SAMPLING);
     if (!validation.ok) throw new Error(`WASM retained packed sampling unavailable: ${validation.reason}`);
     const animation = buildPackedRuntimeAnimation(clip, skeleton);
-    PACKED_ANIMATIONS_VALIDATED_FOR.set(animation, skeleton);
+    markPackedAnimationValidated(animation, skeleton);
     return new WasmPackedClipAsset(this, skeleton, animation);
   }
 
@@ -1534,12 +1535,6 @@ export function runWasmSkinning(context: WasmSkinningContext): WasmSkinningRunRe
   return context.run();
 }
 
-/**
- * Packed animations createPackedClipAssetFromClip has just built and validated for a skeleton, until the asset
- * constructor takes them (once: any later asset from the same animation validates it again).
- */
-const PACKED_ANIMATIONS_VALIDATED_FOR = new WeakMap<PackedRuntimeAnimation, Skeleton>();
-
 /** Immutable packed animation copied once into retained WASM memory. */
 export class WasmPackedClipAsset {
   /** Kernel heap this object allocated, released when it is destroyed. */
@@ -1555,9 +1550,9 @@ export class WasmPackedClipAsset {
   private destroyed = false;
 
   constructor(kernel: WaifuAnimationWasmKernel, skeleton: Skeleton, animation: PackedRuntimeAnimation) {
-    const validatedFor = PACKED_ANIMATIONS_VALIDATED_FOR.get(animation);
-    PACKED_ANIMATIONS_VALIDATED_FOR.delete(animation);
-    const issues = validatedFor === skeleton ? [] : validatePackedRuntimeAnimation(animation, skeleton);
+    const issues = takePackedAnimationValidation(animation, skeleton)
+      ? []
+      : validatePackedRuntimeAnimation(animation, skeleton);
     if (issues.length > 0) {
       throw new Error(
         `packed runtime animation is invalid for WASM: ${issues.map((issue) => issue.message).join("; ")}`
