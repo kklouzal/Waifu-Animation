@@ -295,10 +295,9 @@ export async function runCoreSamplingPackedTests(rawAnimationFixtures: {
   };
   const packedRuntimeAnimation = buildPackedRuntimeAnimation(packedUnsortedClip, skeleton);
   assert.equal(Object.isFrozen(packedRuntimeAnimation), true, "packed runtime animations should be frozen objects");
-  assert.equal(
-    Object.isFrozen(packedRuntimeAnimation.times),
-    true,
-    "packed runtime time buffers should be immutable arrays"
+  assert.ok(
+    packedRuntimeAnimation.times instanceof Float32Array && packedRuntimeAnimation.values instanceof Float32Array,
+    "packed runtime key buffers should be the kernel's float32 keys"
   );
   assert.equal(
     Object.isFrozen(packedRuntimeAnimation.keyControllers[0]),
@@ -327,12 +326,12 @@ export async function runCoreSamplingPackedTests(rawAnimationFixtures: {
   );
   assert.deepEqual(
     packedRuntimeAnimation.keyControllers[0]!.seekTable,
-    { iframeLowerKeys: [0, 0, 0, 1, 1], iframeUpperKeys: [0, 0, 1, 1, 1] },
+    { iframeLowerKeys: Uint32Array.from([0, 0, 0, 1, 1]), iframeUpperKeys: Uint32Array.from([0, 0, 1, 1, 1]) },
     "packed seek tables should clamp and bracket sparse track keys against global iframes"
   );
   assert.deepEqual(
     packedRuntimeAnimation.keyControllers[1]!.seekTable,
-    { iframeLowerKeys: [0, 0, 1, 1, 2], iframeUpperKeys: [0, 1, 1, 2, 2] },
+    { iframeLowerKeys: Uint32Array.from([0, 0, 1, 1, 2]), iframeUpperKeys: Uint32Array.from([0, 1, 1, 2, 2]) },
     "packed seek tables should mark exact iframe keys and interpolation spans"
   );
   const normalizedDeltaSkeleton = createSkeleton([
@@ -418,7 +417,7 @@ export async function runCoreSamplingPackedTests(rawAnimationFixtures: {
   );
   assert.deepEqual(
     singleKeyPacked.keyControllers[0]!.seekTable,
-    { iframeLowerKeys: [0], iframeUpperKeys: [0] },
+    { iframeLowerKeys: Uint32Array.of(0), iframeUpperKeys: Uint32Array.of(0) },
     "single-key packed tracks should seek to their only key"
   );
   const packedRuntimeStats = getPackedRuntimeAnimationStats(packedRuntimeAnimation);
@@ -539,8 +538,8 @@ export async function runCoreSamplingPackedTests(rawAnimationFixtures: {
         ? {
             ...controller,
             seekTable: {
-              iframeLowerKeys: [0, 0, 0, 0, 0],
-              iframeUpperKeys: [0, 0, 0, 0, 0]
+              iframeLowerKeys: new Uint32Array(5),
+              iframeUpperKeys: new Uint32Array(5)
             }
           }
         : controller
@@ -651,9 +650,11 @@ export async function runCoreSamplingPackedTests(rawAnimationFixtures: {
   packedUnsortedClip.tracks[1]!.times[1] = 0.25;
   packedUnsortedClip.tracks[1]!.values[4] = 99;
   assert.deepEqual(
-    packedRuntimeAnimation.times.slice(
-      packedHeadTranslation.timeOffset,
-      packedHeadTranslation.timeOffset + packedHeadTranslation.keyCount
+    Array.from(
+      packedRuntimeAnimation.times.subarray(
+        packedHeadTranslation.timeOffset,
+        packedHeadTranslation.timeOffset + packedHeadTranslation.keyCount
+      )
     ),
     [0, 1, 2],
     "packed runtime animations should not alias source clip time arrays"
@@ -671,16 +672,37 @@ export async function runCoreSamplingPackedTests(rawAnimationFixtures: {
   );
   assert.throws(
     () => {
-      (packedRuntimeAnimation.times as number[])[0] = 99;
-    },
-    TypeError,
-    "packed runtime arrays should reject mutation"
-  );
-  assert.throws(
-    () => {
       (packedRuntimeAnimation.metadata as Record<string, unknown>).source = "mutated-again";
     },
     TypeError,
     "packed runtime metadata should reject mutation"
   );
+  assertQuaternionNormalizationVerdicts();
+}
+
+/** Near the length tolerance (and its fast-accept half), clip and packed validation keep the exact hypot verdict. */
+function assertQuaternionNormalizationVerdicts(): void {
+  const normalizedMessage = "rotation track quaternions must be normalized";
+  const regions = new Set<string>();
+  for (let step = 0; step <= 96; step += 1) {
+    const scale = Math.sqrt(1 + (step - 16) * 2.5e-8);
+    const values = toFloat32Array([0.6 * scale, 0, 0, 0.8 * scale]);
+    const length = Math.hypot(values[0]!, values[1]!, values[2]!, values[3]!);
+    const exact = Math.abs(length * length - 1) > 1e-6;
+    regions.add(exact ? "rejected" : Math.abs(length * length - 1) < 0.5e-6 ? "fast" : "accepted");
+    const clip: AnimationClip = {
+      id: `quaternion-length-${step}`,
+      duration: 1,
+      tracks: [{ humanBone: "head", property: "rotation", times: toFloat32Array([0]), values }]
+    };
+    const clipVerdict = validateClip(clip, skeleton).some((issue) => issue.message === normalizedMessage);
+    assert.equal(clipVerdict, exact, `clip validation at length squared ${length * length}`);
+    const unit: AnimationClip = { ...clip, tracks: [{ ...clip.tracks[0]!, values: toFloat32Array([0.6, 0, 0, 0.8]) }] };
+    const packed = { ...buildPackedRuntimeAnimation(unit, skeleton), values };
+    const packedVerdict = validatePackedRuntimeAnimation(packed, skeleton).some(
+      (issue) => issue.message === normalizedMessage
+    );
+    assert.equal(packedVerdict, exact, `packed validation at length squared ${length * length}`);
+  }
+  assert.deepEqual([...regions].sort(), ["accepted", "fast", "rejected"]);
 }

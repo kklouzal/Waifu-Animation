@@ -313,6 +313,12 @@ function validateSourceRestChildDirection(
   }
 }
 
+export const ROTATION_TRACK_QUATERNION_MESSAGES: QuaternionNormalizationMessages = Object.freeze({
+  finite: "rotation track quaternions must be finite",
+  normalizable: "rotation track quaternions must be normalizable",
+  normalized: "rotation track quaternions must be normalized"
+});
+
 function validateRotationTrackQuaternions(
   issues: ClipValidationIssue[],
   track: AnimationTrack,
@@ -328,13 +334,10 @@ function validateRotationTrackQuaternions(
   for (let sample = 0; sample < sampleCount; sample += 1) {
     const offset = sample * 4;
     const issue = quaternionNormalizationIssue(
-      [track.values[offset]!, track.values[offset + 1]!, track.values[offset + 2]!, track.values[offset + 3]!],
+      track.values,
       ROTATION_QUATERNION_LENGTH_SQUARED_TOLERANCE,
-      {
-        finite: "rotation track quaternions must be finite",
-        normalizable: "rotation track quaternions must be normalizable",
-        normalized: "rotation track quaternions must be normalized"
-      }
+      ROTATION_TRACK_QUATERNION_MESSAGES,
+      offset
     );
     if (issue?.kind === "normalizable") {
       if (!reportedNonNormalizable) {
@@ -550,15 +553,24 @@ function quaternionRepairMessage(value: Quat, label: string): string | null {
   );
 }
 
+/** The quaternion at `value[offset..offset + 3]` (in place: per-key callers pass a track's values and the key's offset). */
 export function quaternionNormalizationIssue(
   value: ArrayLike<number>,
   lengthSquaredTolerance: number,
-  messages: QuaternionNormalizationMessages
+  messages: QuaternionNormalizationMessages,
+  offset = 0
 ): QuaternionNormalizationIssue | null {
   for (let component = 0; component < 4; component += 1) {
-    if (!Number.isFinite(value[component])) return { kind: "finite", message: messages.finite };
+    if (!Number.isFinite(value[offset + component])) return { kind: "finite", message: messages.finite };
   }
-  const length = Math.hypot(value[0]!, value[1]!, value[2]!, value[3]!);
+  // Fast accept: the plain sum of squares is within a few ulps of hypot's length squared, so a sum this far inside the
+  // tolerance gives the same verdict as the exact test below (which every other case still takes).
+  const x = value[offset]!;
+  const y = value[offset + 1]!;
+  const z = value[offset + 2]!;
+  const w = value[offset + 3]!;
+  if (Math.abs(x * x + y * y + z * z + w * w - 1) < 0.5 * lengthSquaredTolerance) return null;
+  const length = Math.hypot(value[offset]!, value[offset + 1]!, value[offset + 2]!, value[offset + 3]!);
   if (!Number.isFinite(length) || length <= EPSILON) return { kind: "normalizable", message: messages.normalizable };
   const lengthSquared = length * length;
   if (Math.abs(lengthSquared - 1) > lengthSquaredTolerance) return { kind: "normalized", message: messages.normalized };

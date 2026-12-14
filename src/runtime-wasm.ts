@@ -1,5 +1,4 @@
 import { type AnimationClip } from "./clip.js";
-import { buildPackedRuntimeAnimation } from "./packed-runtime.js";
 import { type JointMask } from "./pose.js";
 import { carrierTransformDelta, resolveMotionCarrierIndex } from "./motion.js";
 import type {
@@ -281,8 +280,7 @@ export class WasmAnimationRuntimeBackend implements AnimationRuntimeBackend {
       existing.references += 1;
       return existing;
     }
-    const packed = buildPackedRuntimeAnimation(clip, this.skeleton);
-    const shared = { clip, asset: this.kernel.createPackedClipAsset(this.skeleton, packed), references: 1 };
+    const shared = { clip, asset: this.kernel.createPackedClipAssetFromClip(this.skeleton, clip), references: 1 };
     this.assets.set(clip, shared);
     return shared;
   }

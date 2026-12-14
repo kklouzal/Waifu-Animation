@@ -190,7 +190,7 @@ function findExactPackedIframe(times: readonly number[], time: number): number {
 }
 
 function findLowerKeyInReadonlyArray(
-  times: readonly number[],
+  times: ArrayLike<number>,
   offset: number,
   keyCount: number,
   timeSeconds: number

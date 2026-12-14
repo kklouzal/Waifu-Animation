@@ -710,6 +710,18 @@ export class WaifuAnimationWasmKernel {
   }
 
   /**
+   * buildPackedRuntimeAnimation then createPackedClipAsset, validating the packed animation once: the builder's own
+   * validation covers the asset's (nothing else sees the animation in between).
+   */
+  createPackedClipAssetFromClip(skeleton: Skeleton, clip: AnimationClip): WasmPackedClipAsset {
+    const validation = validateWaifuAnimationKernelExports(this.exports, WA_KERNEL_FEATURE_RETAINED_PACKED_SAMPLING);
+    if (!validation.ok) throw new Error(`WASM retained packed sampling unavailable: ${validation.reason}`);
+    const animation = buildPackedRuntimeAnimation(clip, skeleton);
+    PACKED_ANIMATIONS_VALIDATED_FOR.set(animation, skeleton);
+    return new WasmPackedClipAsset(this, skeleton, animation);
+  }
+
+  /**
    * Create a retained ordinary-clip sampler. Conversion to the numeric packed
    * asset is import/setup work; every sample is executed by the Rust kernel.
    */
@@ -1522,6 +1534,12 @@ export function runWasmSkinning(context: WasmSkinningContext): WasmSkinningRunRe
   return context.run();
 }
 
+/**
+ * Packed animations createPackedClipAssetFromClip has just built and validated for a skeleton, until the asset
+ * constructor takes them (once: any later asset from the same animation validates it again).
+ */
+const PACKED_ANIMATIONS_VALIDATED_FOR = new WeakMap<PackedRuntimeAnimation, Skeleton>();
+
 /** Immutable packed animation copied once into retained WASM memory. */
 export class WasmPackedClipAsset {
   /** Kernel heap this object allocated, released when it is destroyed. */
@@ -1537,7 +1555,9 @@ export class WasmPackedClipAsset {
   private destroyed = false;
 
   constructor(kernel: WaifuAnimationWasmKernel, skeleton: Skeleton, animation: PackedRuntimeAnimation) {
-    const issues = validatePackedRuntimeAnimation(animation, skeleton);
+    const validatedFor = PACKED_ANIMATIONS_VALIDATED_FOR.get(animation);
+    PACKED_ANIMATIONS_VALIDATED_FOR.delete(animation);
+    const issues = validatedFor === skeleton ? [] : validatePackedRuntimeAnimation(animation, skeleton);
     if (issues.length > 0) {
       throw new Error(
         `packed runtime animation is invalid for WASM: ${issues.map((issue) => issue.message).join("; ")}`
@@ -1552,12 +1572,10 @@ export class WasmPackedClipAsset {
     this.timesOffset = this.memory.allocate(animation.times.length * F32_BYTES, DEFAULT_ALIGNMENT);
     this.valuesOffset = this.memory.allocate(animation.values.length * F32_BYTES, DEFAULT_ALIGNMENT);
     const view = kernel.dataViewForCurrentMemory();
-    for (let index = 0; index < animation.times.length; index += 1) {
-      view.setFloat32(this.timesOffset + index * F32_BYTES, animation.times[index]!, true);
-    }
-    for (let index = 0; index < animation.values.length; index += 1) {
-      view.setFloat32(this.valuesOffset + index * F32_BYTES, animation.values[index]!, true);
-    }
+    // Bulk copies: the packed keys are already the kernel's float32 values (WASM memory is little-endian, as are the
+    // typed-array views this module writes elsewhere).
+    new Float32Array(view.buffer, this.timesOffset, animation.times.length).set(animation.times);
+    new Float32Array(view.buffer, this.valuesOffset, animation.values.length).set(animation.values);
     for (let index = 0; index < this.trackCount; index += 1) {
       const controller = animation.keyControllers[index]!;
       const descriptor = this.tracksOffset + index * PACKED_TRACK_BYTES;
@@ -1804,7 +1822,7 @@ export class WasmClipSamplingContext {
     readonly clip: AnimationClip
   ) {
     this.arena = kernel.createPoseArenaContext(skeleton, { poseCapacity: 2 });
-    this.asset = kernel.createPackedClipAsset(skeleton, buildPackedRuntimeAnimation(clip, skeleton));
+    this.asset = kernel.createPackedClipAssetFromClip(skeleton, clip);
     this.sampler = this.arena.createPackedSamplingContext(this.asset);
   }
 

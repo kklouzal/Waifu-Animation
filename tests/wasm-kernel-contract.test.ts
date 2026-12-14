@@ -222,6 +222,7 @@ async function assertWasmLocalToModelParity(): Promise<void> {
   assertWasmPoseJobsParity(kernel);
   assertWasmPackedSamplingParity(kernel);
   assertReleasedKernelMemoryIsReused(kernel);
+  assertPackedClipAssetUpload(kernel);
   assertWasmSkinningParity(kernel);
   assertWasmAnimationRuntimeParity(kernel);
   await assertSimdDifferentialParity(kernel);
@@ -743,6 +744,47 @@ function assertWasmAnimationRuntimeParity(kernel: WaifuAnimationWasmKernel): voi
   fallbackPair.accelerated.dispose();
   capacityRuntime.dispose();
   independent.accelerated.dispose();
+}
+
+/**
+ * A packed asset's kernel memory holds the clip's own float32 keys, in key controller order (written here key by key as
+ * the reference), whichever way the asset was made; the one-step asset validates once, and only for itself.
+ */
+function assertPackedClipAssetUpload(kernel: WaifuAnimationWasmKernel): void {
+  const fixture = createWasmKernelSyntheticFixture({ jointCount: 9, keyCount: 37, vertexCount: 0, phase: 0.43 });
+  const packed = buildPackedRuntimeAnimation(fixture.clip, fixture.skeleton);
+  const expectedTimes = new DataView(new ArrayBuffer(packed.times.length * 4));
+  const expectedValues = new DataView(new ArrayBuffer(packed.values.length * 4));
+  for (const controller of packed.keyControllers) {
+    const track = fixture.clip.tracks[controller.sourceTrack]!;
+    track.times.forEach((time, key) => expectedTimes.setFloat32((controller.timeOffset + key) * 4, time, true));
+    track.values.forEach((value, index) =>
+      expectedValues.setFloat32((controller.valueOffset + index) * 4, value, true)
+    );
+  }
+  const separate = kernel.createPackedClipAsset(fixture.skeleton, packed);
+  const oneStep = kernel.createPackedClipAssetFromClip(fixture.skeleton, fixture.clip);
+  const bytes = (offset: number, length: number) => Array.from(new Uint8Array(kernel.memory.buffer, offset, length));
+  for (const asset of [separate, oneStep]) {
+    assert.deepEqual(
+      bytes(asset.timesOffset, packed.times.length * 4),
+      Array.from(new Uint8Array(expectedTimes.buffer))
+    );
+    assert.deepEqual(
+      bytes(asset.valuesOffset, packed.values.length * 4),
+      Array.from(new Uint8Array(expectedValues.buffer))
+    );
+  }
+  assert.deepEqual(
+    bytes(oneStep.tracksOffset, oneStep.trackCount * 64),
+    bytes(separate.tracksOffset, separate.trackCount * 64),
+    "both ways write the same track descriptors"
+  );
+  // The one-step asset's animation is validated again when it makes another asset.
+  oneStep.animation.values[0] = Number.NaN;
+  assert.throws(() => kernel.createPackedClipAsset(fixture.skeleton, oneStep.animation), /must contain finite numbers/);
+  assert.equal(separate.destroy(), WaKernelStatus.Ok);
+  assert.equal(oneStep.destroy(), WaKernelStatus.Ok);
 }
 
 /**
