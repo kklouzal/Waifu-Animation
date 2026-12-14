@@ -12,6 +12,8 @@ The architecture follows the Ozz Animation runtime model where it is useful for 
 
 This project does not embed Ozz C++ source. It mirrors Ozz job, SoA, hierarchy, and lifecycle boundaries in Rust/WASM and TypeScript orchestration. Ozz Animation is MIT licensed; see `docs/ozz-reference.md` for attribution and design notes.
 
+The WASM kernel links the Rust crate `libm` (a port of musl's math library); its license is in `THIRD_PARTY_NOTICES.md`, which the package ships.
+
 See also:
 
 - `docs/architecture.md` for module boundaries, frame order, and the Waifu integration contract.

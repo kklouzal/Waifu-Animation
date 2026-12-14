@@ -61,6 +61,7 @@
     "dist/wasm-kernel/README.md",
     "README.md",
     "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
     "docs"
   ],
   "scripts": {
