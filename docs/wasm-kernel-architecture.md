@@ -40,6 +40,10 @@ There is no process-global avatar state in TypeScript. Each `WaifuAnimationWasmK
 - `dist/wasm-kernel/waifu_animation_kernel.scalar.wasm`
 - `dist/wasm-kernel/waifu_animation_kernel.simd.wasm`
 
+Each is the release `cargo build` output (opt-level 3, LTO) passed through binaryen's `wasm-opt -O3` (the pinned
+`binaryen` devDependency, run by `scripts/build-wasm-kernel.mjs` with only the WebAssembly features rustc emitted).
+No fast-math: results are bit-identical to the unoptimized output.
+
 The SIMD build enables `wasm32 simd128` and Cargo feature `simd`. SIMD v128 loads, splats, multiplies, adds, and stores execute in the matrix hot path used by:
 
 1. local-to-model parent × local matrix propagation, including root/range updates;
