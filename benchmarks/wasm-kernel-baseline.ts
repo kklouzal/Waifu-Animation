@@ -165,37 +165,21 @@ const retainedPackedMemoryBytesAfterSetup =
   wasmKernel.kind === "wasm-scalar" ? wasmKernel.kernel.memory.buffer.byteLength : undefined;
 const singleAvatar = createAvatarState(0);
 const multiAvatars = Array.from({ length: config.multiAvatarCount }, (_value, index) => createAvatarState(index));
-const runtime = createRuntime(
+// One set of runtimes: every AnimationRuntime runs on the WASM backend (three sampling contexts each, from the same
+// kernel instance's fixed handle tables as the packed rows; see docs/wasm-kernel-architecture.md).
+const wasmRuntimeSetupStart = performance.now();
+const wasmRuntime = createRuntime(
   fixture,
   0,
   createWasmAnimationRuntimeBackend(wasmKernel.kernel, fixture.skeleton, { maxLayers: 3 })
 );
-const runtimeAvatars = Array.from({ length: config.runtimeAvatarCount }, (_value, index) =>
+const wasmRuntimeAvatars = Array.from({ length: config.runtimeAvatarCount }, (_value, index) =>
   createRuntime(
     fixture,
     index,
     createWasmAnimationRuntimeBackend(wasmKernel.kernel, fixture.skeleton, { maxLayers: 3 })
   )
 );
-const wasmRuntimeSetupStart = performance.now();
-const wasmRuntime =
-  wasmKernel.kind === "wasm-scalar"
-    ? createRuntime(
-        fixture,
-        0,
-        createWasmAnimationRuntimeBackend(wasmKernel.kernel, fixture.skeleton, { maxLayers: 3 })
-      )
-    : undefined;
-const wasmRuntimeAvatars =
-  wasmKernel.kind === "wasm-scalar"
-    ? Array.from({ length: config.runtimeAvatarCount }, (_value, index) =>
-        createRuntime(
-          fixture,
-          index,
-          createWasmAnimationRuntimeBackend(wasmKernel.kernel, fixture.skeleton, { maxLayers: 3 })
-        )
-      )
-    : [];
 const wasmRuntimeSetupMs = performance.now() - wasmRuntimeSetupStart;
 const wasmRuntimeMemoryBytesAfterSetup =
   wasmKernel.kind === "wasm-scalar" ? wasmKernel.kernel.memory.buffer.byteLength : undefined;
@@ -221,32 +205,30 @@ results.push(
     op: (frame) => sampleThreeClips(fixture, singleAvatar, frame)
   })
 );
-if (wasmRuntime) {
-  results.push(
-    runBenchmark({
-      name: "animation_runtime_wasm_evaluate_1_avatar",
-      description:
-        "opt-in AnimationRuntime.update + retained WASM sampling/composition/local-to-model, including TS scheduling and final JS pose materialization",
-      config,
-      operationCountPerIteration: 1,
-      op: () => evaluateRuntime(wasmRuntime)
-    })
-  );
-  results.push(
-    runBenchmark({
-      name: "animation_runtime_wasm_evaluate_multi_avatar",
-      description:
-        "same opt-in retained runtime facade across independently owned avatar contexts, including scheduler/orchestration",
-      config,
-      operationCountPerIteration: config.runtimeAvatarCount,
-      op: () => {
-        let checksum = 0;
-        for (const avatarRuntime of wasmRuntimeAvatars) checksum += evaluateRuntime(avatarRuntime);
-        return checksum;
-      }
-    })
-  );
-}
+results.push(
+  runBenchmark({
+    name: "animation_runtime_wasm_evaluate_1_avatar",
+    description:
+      "AnimationRuntime.update + retained WASM sampling/composition/local-to-model (two override layers, one additive layer, masks), including TS scheduling and final JS pose materialization",
+    config,
+    operationCountPerIteration: 1,
+    op: () => evaluateRuntime(wasmRuntime)
+  })
+);
+results.push(
+  runBenchmark({
+    name: "animation_runtime_wasm_evaluate_multi_avatar",
+    description:
+      "same retained runtime facade across independently owned avatar contexts, including scheduler/orchestration",
+    config,
+    operationCountPerIteration: config.runtimeAvatarCount,
+    op: () => {
+      let checksum = 0;
+      for (const avatarRuntime of wasmRuntimeAvatars) checksum += evaluateRuntime(avatarRuntime);
+      return checksum;
+    }
+  })
+);
 results.push(
   runBenchmark({
     name: "sampling_packed_typescript_3_clips_1_avatar",
@@ -484,29 +466,6 @@ results.push(
     }
   })
 );
-results.push(
-  runBenchmark({
-    name: "animation_runtime_evaluate_1_avatar",
-    description:
-      "AnimationRuntime.update + evaluate with two override layers, one additive layer, masks, and local-to-model",
-    config,
-    operationCountPerIteration: 1,
-    op: () => evaluateRuntime(runtime)
-  })
-);
-results.push(
-  runBenchmark({
-    name: "animation_runtime_evaluate_multi_avatar",
-    description: "AnimationRuntime.update + evaluate across many avatars",
-    config,
-    operationCountPerIteration: config.runtimeAvatarCount,
-    op: () => {
-      let checksum = 0;
-      for (const avatarRuntime of runtimeAvatars) checksum += evaluateRuntime(avatarRuntime);
-      return checksum;
-    }
-  })
-);
 
 const output = {
   benchmark: "waifu-animation-wasm-kernel-baseline",
@@ -573,7 +532,8 @@ const output = {
     "CPU skinning is optional: production GPU-skinned avatars may consume only the palette row through a TypeScript-owned upload adapter and may not use the CPU rows.",
     "The animation_runtime_wasm rows include TypeScript scheduling/orchestration and final public JS pose/matrix materialization, but exclude async loader and layer/backend setup. Unsupported callbacks/tracks fail explicitly; no TypeScript numeric fallback is timed.",
     "Smoke timings are directional only and must not be presented as a production speedup claim.",
-    "Use --smoke for a fast gate and default arguments for a steadier local baseline. Override with --iterations, --warmup, --joints, --avatars, or --runtime-avatars."
+    "Use --smoke for a fast gate and default arguments for a steadier local baseline. Override with --iterations, --warmup, --joints, --avatars, or --runtime-avatars.",
+    "Every row shares one kernel instance, whose handle tables are fixed (docs/wasm-kernel-architecture.md): the retained packed rows hold three sampling contexts per avatar plus three, and the runtime rows three per runtime avatar plus three, so --avatars plus --runtime-avatars above 40 fails setup with WA_ERR_CAPACITY."
   ]
 };
 
@@ -1328,7 +1288,7 @@ function rankHotPaths(results: readonly BenchmarkResult[]): HotPathRank[] {
   const blend = resultByName.get("blend_additive_masks_typescript_object_pose_1_avatar")!;
   const localToModel = resultByName.get("local_to_model_1_avatar")!;
   const skinning = resultByName.get("skinning_palette_cpu_1_avatar")!;
-  const runtimeResult = resultByName.get("animation_runtime_evaluate_1_avatar")!;
+  const runtimeResult = resultByName.get("animation_runtime_wasm_evaluate_1_avatar")!;
   const candidates: Omit<HotPathRank, "rank">[] = [
     {
       job: "AnimationRuntime composition frame",
