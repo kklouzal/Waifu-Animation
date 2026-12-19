@@ -1,5 +1,4 @@
 import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,9 +9,11 @@ const manifestPath = join(repoRoot, "crates", "waifu-animation-kernel", "Cargo.t
 const distDir = join(repoRoot, "dist", "wasm-kernel");
 const scalarTarget = join(repoRoot, "target", "wasm-scalar");
 const simdTarget = join(repoRoot, "target", "wasm-simd");
-// wasm-opt (binaryen, the pinned devDependency) features: exactly those rustc emits for the wasm32-unknown-unknown
-// target (plus SIMD128 for the SIMD artifact), so the optimizer introduces no instruction the artifact did not use.
+// wasm-opt (binaryen, the pinned devDependency) features: from the MVP, exactly those rustc emits for the
+// wasm32-unknown-unknown target (plus SIMD128 for the SIMD artifact), so the optimizer introduces no instruction the
+// artifact did not use, whatever binaryen's defaults.
 const wasmOptFeatures = [
+  "--mvp-features",
   "--enable-bulk-memory",
   "--enable-bulk-memory-opt",
   "--enable-nontrapping-float-to-int",
@@ -30,7 +31,7 @@ const variants = [
   }
 ];
 // binaryen's own JS build of wasm-opt (a Node script), run through this Node: the same on every host.
-const wasmOpt = createRequire(import.meta.url).resolve("binaryen/bin/wasm-opt");
+const wasmOpt = fileURLToPath(import.meta.resolve("binaryen/bin/wasm-opt"));
 const distReadme = join(distDir, "README.md");
 
 const cargo = findCargo();
