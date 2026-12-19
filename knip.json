@@ -1,5 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip/schema.json",
   "entry": ["src/index.ts", "src/tooling.ts", "tests/run-tests.ts", "benchmarks/wasm-kernel-baseline.ts"],
-  "project": ["src/**/*.ts", "tests/**/*.ts", "benchmarks/**/*.ts"]
+  "project": ["src/**/*.ts", "tests/**/*.ts", "benchmarks/**/*.ts"],
+  "ignoreDependencies": ["binaryen"]
 }
