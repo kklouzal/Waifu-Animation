@@ -62,6 +62,7 @@ Pose blend/additive/normalize, packed sampling, procedural corrections, and CPU 
 - Every job validates handles, generations, capacities, alignment, bounds, hierarchy/ranges, and output aliasing before execution.
 - Pose arenas and typed views survive memory growth through one memory-buffer/epoch contract. Callers refresh only when `wa_memory_epoch` or `wa_refresh_views_required` changes.
 - Setup may grow linear memory; steady-state jobs do not allocate or grow memory.
+- Handle tables are fixed per kernel instance: at most 128 live skeletons, avatars, packed clip assets, sampling contexts and skinning jobs each (every pose arena and local-to-model context holds one skeleton and one avatar). A create beyond that returns `WA_ERR_CAPACITY` (the facade throws) until a handle of that kind is destroyed. A runtime backend holds one sampling context per bound layer (at most its `maxLayers`), and every backend on a kernel draws from the same 128.
 - Destruction is explicit and deterministic. Stale generations fail with `WA_ERR_BAD_HANDLE`.
 - Destroyed objects return their heap ranges through `wa_free` (ABI 1.7). The kernel keeps released ranges in a bounded, coalesced first-fit free list that `wa_alloc` uses before the bump pointer grows, so create/destroy cycles (clip assets and sampling contexts follow layer changes) do not grow linear memory over a long session. Releasing a range twice or one outside the allocated heap fails with `WA_ERR_INVALID_ARG`.
 
