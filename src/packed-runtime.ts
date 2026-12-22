@@ -1,4 +1,4 @@
-import { EPSILON, clamp } from "./math.js";
+import { EPSILON } from "./math.js";
 import {
   type HumanoidBoneName,
   type Skeleton,
@@ -8,6 +8,7 @@ import {
 } from "./skeleton.js";
 import type {
   AnimationClip,
+  AnimationTrack,
   ClipValidationIssue,
   NormalizedTrackProperty,
   RotationSpace,
@@ -21,7 +22,6 @@ import {
   formatClipIssue,
   normalizedTrackProperty,
   quaternionNormalizationIssue,
-  readClipTimeRatio,
   readTrackTargetKey,
   resolveTrackJointIndex,
   trackStride,
@@ -35,8 +35,8 @@ const PACKED_RUNTIME_PROPERTY_RANK: Readonly<Record<NormalizedTrackProperty, num
 };
 
 export const PACKED_RUNTIME_ANIMATION_FORMAT = "waifu.packed-runtime-animation";
-/** 2: key times, values and seek tables are typed arrays (the kernel's float32 keys), no longer frozen number arrays. */
-export const PACKED_RUNTIME_ANIMATION_VERSION = 2;
+/** 3: the float32 keys and where each track's lie, nothing else (no iframe or seek tables: the kernel finds its keys by their times). */
+export const PACKED_RUNTIME_ANIMATION_VERSION = 3;
 
 export type PackedRuntimeAnimationArchiveMetadata = {
   format: typeof PACKED_RUNTIME_ANIMATION_FORMAT;
@@ -48,17 +48,6 @@ export type PackedRuntimeAnimationArchiveMetadata = {
   loop: boolean;
   trackCount: number;
   keyCount: number;
-  iframeCount: number;
-};
-
-export type PackedRuntimeAnimationIframeTable = {
-  times: readonly number[];
-  ratios: readonly number[];
-};
-
-export type PackedRuntimeAnimationTrackSeekTable = {
-  iframeLowerKeys: Uint32Array;
-  iframeUpperKeys: Uint32Array;
 };
 
 export type PackedRuntimeAnimationKeyController = {
@@ -79,7 +68,6 @@ export type PackedRuntimeAnimationKeyController = {
   rotationSpace?: RotationSpace;
   sourceRestQuaternion?: readonly number[];
   sourceRestChildDirection?: readonly number[];
-  seekTable: PackedRuntimeAnimationTrackSeekTable;
 };
 
 export type PackedRuntimeAnimation = {
@@ -89,7 +77,6 @@ export type PackedRuntimeAnimation = {
   loop: boolean;
   archive: PackedRuntimeAnimationArchiveMetadata;
   keyControllers: readonly PackedRuntimeAnimationKeyController[];
-  iframeTable: PackedRuntimeAnimationIframeTable;
   /**
    * Every track's key times then values, in key controller order: the float32 keys the WASM kernel samples, copied
    * once from the clip's tracks. Typed arrays cannot be frozen: treat them as read-only (the kernel's asset validates
@@ -108,8 +95,6 @@ export type PackedRuntimeAnimationStats = AnimationClipStats & {
   format: typeof PACKED_RUNTIME_ANIMATION_FORMAT;
   version: typeof PACKED_RUNTIME_ANIMATION_VERSION;
   packedTrackCount: number;
-  iframeCount: number;
-  seekTableEntryCount: number;
   archive: PackedRuntimeAnimationArchiveMetadata;
   keyControllers: readonly PackedRuntimeAnimationKeyController[];
 };
@@ -160,22 +145,16 @@ export function validatePackedRuntimeAnimation(
   const controllers = asReadonlyArray(candidate.keyControllers);
   const times = asFloat32Array(candidate.times);
   const values = asFloat32Array(candidate.values);
-  const iframeTimes = asReadonlyArray(candidate.iframeTable?.times);
-  const iframeRatios = asReadonlyArray(candidate.iframeTable?.ratios);
   if (!controllers) issues.push({ message: "packed runtime animation keyControllers must be an array" });
   if (!times) issues.push({ message: "packed runtime animation times must be a Float32Array" });
   if (!values) issues.push({ message: "packed runtime animation values must be a Float32Array" });
-  if (!iframeTimes) issues.push({ message: "packed runtime animation iframe times must be an array" });
-  if (!iframeRatios) issues.push({ message: "packed runtime animation iframe ratios must be an array" });
-  if (!controllers || !times || !values || !iframeTimes || !iframeRatios) return issues;
+  if (!controllers || !times || !values) return issues;
 
   if (controllers.length === 0) issues.push({ message: "packed runtime animation has no key controllers" });
   validateFiniteNumberArray(issues, times, "packed runtime animation times");
   validateFiniteNumberArray(issues, values, "packed runtime animation values");
-  validatePackedIframeTable(issues, candidate.duration ?? 0, iframeTimes, iframeRatios);
 
   const resolvedChannels = new Map<string, { track: number; joint: string; property: NormalizedTrackProperty }>();
-  const iframeTimesFinite = iframeTimes.every(Number.isFinite);
   for (let index = 0; index < controllers.length; index += 1) {
     const controller = controllers[index]!;
     validatePackedKeyController(
@@ -185,8 +164,6 @@ export function validatePackedRuntimeAnimation(
       candidate.duration ?? 0,
       times,
       values,
-      iframeTimes,
-      iframeTimesFinite,
       skeleton,
       resolvedChannels
     );
@@ -205,7 +182,7 @@ export function validatePackedRuntimeAnimation(
     }
   }
 
-  validatePackedArchiveConsistency(issues, candidate, controllers, iframeTimes);
+  validatePackedArchiveConsistency(issues, candidate, controllers);
   validatePackedBufferCoverage(issues, controllers, times, values);
   return issues;
 }
@@ -219,11 +196,11 @@ export function getPackedRuntimeAnimationStats(animation: PackedRuntimeAnimation
   let translationKeyCount = 0;
   let rotationKeyCount = 0;
   let scaleKeyCount = 0;
-  let seekTableEntryCount = 0;
+  const keyTimes = new Set<number>();
 
   for (const controller of animation.keyControllers) {
     joints.add(controller.targetKey);
-    seekTableEntryCount += controller.seekTable.iframeLowerKeys.length + controller.seekTable.iframeUpperKeys.length;
+    for (let key = 0; key < controller.keyCount; key += 1) keyTimes.add(animation.times[controller.timeOffset + key]!);
     if (controller.normalizedProperty === "translation") {
       translationTrackCount += 1;
       translationKeyCount += controller.keyCount;
@@ -258,7 +235,7 @@ export function getPackedRuntimeAnimationStats(animation: PackedRuntimeAnimation
     trackCount: animation.keyControllers.length,
     jointCount,
     soaTrackCount: Math.ceil(jointCount / 4),
-    timepointCount: animation.iframeTable.times.length,
+    timepointCount: keyTimes.size,
     translationTrackCount,
     rotationTrackCount,
     scaleTrackCount,
@@ -270,8 +247,6 @@ export function getPackedRuntimeAnimationStats(animation: PackedRuntimeAnimation
     format: PACKED_RUNTIME_ANIMATION_FORMAT,
     version: PACKED_RUNTIME_ANIMATION_VERSION,
     packedTrackCount: animation.keyControllers.length,
-    iframeCount: animation.iframeTable.times.length,
-    seekTableEntryCount,
     archive: animation.archive,
     keyControllers: animation.keyControllers
   };
@@ -304,8 +279,6 @@ function validatePackableClip(clip: AnimationClip, skeleton?: Skeleton): ClipVal
 
 function buildValidatedPackedRuntimeAnimation(clip: AnimationClip, skeleton?: Skeleton): PackedRuntimeAnimation {
   const buildTracks = collectPackedRuntimeAnimationTracks(clip, skeleton).sort(comparePackedBuildTracks);
-  const iframeTimes = freezeNumberArray(collectClipTimepoints(clip));
-  const iframeRatios = freezeNumberArray(iframeTimes.map((time) => readClipTimeRatio(clip, time)));
   let totalKeyCount = 0;
   let totalValueCount = 0;
   for (const buildTrack of buildTracks) {
@@ -323,9 +296,6 @@ function buildValidatedPackedRuntimeAnimation(clip: AnimationClip, skeleton?: Sk
     packedTimes.set(buildTrack.times, timeOffset);
     packedValues.set(buildTrack.values, valueOffset);
 
-    const seekTable = Object.freeze(
-      buildPackedTrackSeekTable(packedTimes.subarray(timeOffset, timeOffset + buildTrack.times.length), iframeTimes)
-    );
     const controller: PackedRuntimeAnimationKeyController = {
       track: trackIndex,
       sourceTrack: buildTrack.sourceTrack,
@@ -337,8 +307,7 @@ function buildValidatedPackedRuntimeAnimation(clip: AnimationClip, skeleton?: Sk
       timeOffset,
       valueOffset,
       firstTime: packedTimes[timeOffset]!,
-      lastTime: packedTimes[timeOffset + buildTrack.times.length - 1]!,
-      seekTable
+      lastTime: packedTimes[timeOffset + buildTrack.times.length - 1]!
     };
     timeOffset += buildTrack.times.length;
     valueOffset += buildTrack.values.length;
@@ -361,8 +330,7 @@ function buildValidatedPackedRuntimeAnimation(clip: AnimationClip, skeleton?: Sk
     duration: clip.duration,
     loop: clip.loop ?? false,
     trackCount: keyControllers.length,
-    keyCount: totalKeyCount,
-    iframeCount: iframeTimes.length
+    keyCount: totalKeyCount
   };
   if (clip.name !== undefined) archive.clipName = clip.name;
 
@@ -372,13 +340,40 @@ function buildValidatedPackedRuntimeAnimation(clip: AnimationClip, skeleton?: Sk
     loop: clip.loop ?? false,
     archive: Object.freeze(archive),
     keyControllers: Object.freeze(keyControllers),
-    iframeTable: Object.freeze({ times: iframeTimes, ratios: iframeRatios }),
     times: packedTimes,
     values: packedValues
   };
   if (clip.name !== undefined) animation.name = clip.name;
   if (clip.metadata !== undefined) animation.metadata = cloneImmutableMetadataRecord(clip.metadata);
   return Object.freeze(animation);
+}
+
+/** `animation` as a clip whose tracks are views on its keys (nothing is copied). */
+export function packedAnimationClip(animation: PackedRuntimeAnimation): AnimationClip {
+  const clip: AnimationClip = {
+    id: animation.id,
+    duration: animation.duration,
+    loop: animation.loop,
+    tracks: animation.keyControllers.map((controller) => {
+      const { timeOffset, valueOffset, keyCount, stride, joint, humanBone, rotationSpace } = controller;
+      const track: AnimationTrack = {
+        property: controller.property,
+        times: animation.times.subarray(timeOffset, timeOffset + keyCount),
+        values: animation.values.subarray(valueOffset, valueOffset + keyCount * stride)
+      };
+      if (joint !== undefined) track.joint = joint;
+      if (humanBone !== undefined) track.humanBone = humanBone;
+      if (rotationSpace !== undefined) track.rotationSpace = rotationSpace;
+      if (controller.sourceRestQuaternion !== undefined)
+        track.sourceRestQuaternion = Float32Array.from(controller.sourceRestQuaternion);
+      if (controller.sourceRestChildDirection !== undefined)
+        track.sourceRestChildDirection = Float32Array.from(controller.sourceRestChildDirection);
+      return track;
+    })
+  };
+  if (animation.name !== undefined) clip.name = animation.name;
+  if (animation.metadata !== undefined) clip.metadata = animation.metadata;
+  return clip;
 }
 
 function collectPackedRuntimeAnimationTracks(
@@ -415,16 +410,6 @@ function collectPackedRuntimeAnimationTracks(
   return tracks;
 }
 
-function collectClipTimepoints(clip: AnimationClip): number[] {
-  const timepoints = new Set<number>();
-  for (const track of clip.tracks) {
-    for (let index = 0; index < track.times.length; index += 1) {
-      timepoints.add(track.times[index]!);
-    }
-  }
-  return Array.from(timepoints).sort((a, b) => a - b);
-}
-
 function comparePackedBuildTracks(a: PackedRuntimeAnimationBuildTrack, b: PackedRuntimeAnimationBuildTrack): number {
   if (a.jointIndex !== undefined && b.jointIndex !== undefined && a.jointIndex !== b.jointIndex)
     return a.jointIndex - b.jointIndex;
@@ -451,44 +436,6 @@ function comparePackedKeyControllers(
 
 function packedControllerPropertyRank(controller: PackedRuntimeAnimationKeyController): number {
   return PACKED_RUNTIME_PROPERTY_RANK[controller.normalizedProperty] ?? Number.POSITIVE_INFINITY;
-}
-
-function buildPackedTrackSeekTable(
-  trackTimes: Float32Array,
-  iframeTimes: readonly number[]
-): PackedRuntimeAnimationTrackSeekTable {
-  // Each iframe's key bracket (isPackedTrackTimeBracket), by one merge walk: both time lists are sorted (the clip's
-  // key times strictly increase), so the key at or just before each iframe only moves forward.
-  const iframeLowerKeys = new Uint32Array(iframeTimes.length);
-  const iframeUpperKeys = new Uint32Array(iframeTimes.length);
-  const last = trackTimes.length - 1;
-  let key = 0;
-  for (let iframe = 0; iframe < iframeTimes.length; iframe += 1) {
-    const time = iframeTimes[iframe]!;
-    if (last <= 0 || time <= trackTimes[0]!) continue;
-    if (time >= trackTimes[last]!) {
-      iframeLowerKeys[iframe] = last;
-      iframeUpperKeys[iframe] = last;
-      continue;
-    }
-    while (trackTimes[key + 1]! <= time) key += 1;
-    iframeLowerKeys[iframe] = key;
-    iframeUpperKeys[iframe] = trackTimes[key] === time ? key : key + 1;
-  }
-  return { iframeLowerKeys, iframeUpperKeys };
-}
-
-/**
- * Whether [lower, upper] is the seek table's key bracket of `time`: for finite, strictly increasing key times, [0, 0]
- * at or before the first key (and for a single key), [last, last] at or after the last, [k, k] on key k, and otherwise
- * the [k, k + 1] that strictly contains the time.
- */
-function isPackedTrackTimeBracket(times: Float32Array, time: number, lower: number, upper: number): boolean {
-  const last = times.length - 1;
-  if (last <= 0 || time <= times[0]!) return lower === 0 && upper === 0;
-  if (time >= times[last]!) return lower === last && upper === last;
-  if (lower === upper) return times[lower] === time;
-  return upper === lower + 1 && times[lower]! < time && time < times[upper]!;
 }
 
 function validatePackedArchiveMetadata(
@@ -519,15 +466,12 @@ function validatePackedArchiveMetadata(
     issues.push({ message: "packed runtime animation archive trackCount must be a non-negative integer" });
   if (!Number.isInteger(archive.keyCount) || archive.keyCount < 0)
     issues.push({ message: "packed runtime animation archive keyCount must be a non-negative integer" });
-  if (!Number.isInteger(archive.iframeCount) || archive.iframeCount < 0)
-    issues.push({ message: "packed runtime animation archive iframeCount must be a non-negative integer" });
 }
 
 function validatePackedArchiveConsistency(
   issues: ClipValidationIssue[],
   animation: Partial<PackedRuntimeAnimation>,
-  controllers: readonly PackedRuntimeAnimationKeyController[],
-  iframeTimes: readonly number[]
+  controllers: readonly PackedRuntimeAnimationKeyController[]
 ): void {
   const archive = animation.archive;
   if (!isPackedArchiveObject(archive)) return;
@@ -541,8 +485,6 @@ function validatePackedArchiveConsistency(
     issues.push({ message: "packed runtime animation archive trackCount does not match key controllers" });
   if (archive.keyCount !== keyCount)
     issues.push({ message: "packed runtime animation archive keyCount does not match key controllers" });
-  if (archive.iframeCount !== iframeTimes.length)
-    issues.push({ message: "packed runtime animation archive iframeCount does not match iframe table" });
 }
 
 function validatePackedBufferCoverage(
@@ -629,35 +571,6 @@ function spansCover(spans: [number, number][], length: number): boolean {
   return covered >= length;
 }
 
-function validatePackedIframeTable(
-  issues: ClipValidationIssue[],
-  duration: number,
-  iframeTimes: readonly number[],
-  iframeRatios: readonly number[]
-): void {
-  if (iframeTimes.length !== iframeRatios.length) {
-    issues.push({ message: "packed runtime animation iframe ratio count must match iframe time count" });
-  }
-  let previous = -Infinity;
-  for (let index = 0; index < iframeTimes.length; index += 1) {
-    const time = iframeTimes[index]!;
-    const ratio = iframeRatios[index] ?? Number.NaN;
-    if (!Number.isFinite(time)) issues.push({ index, message: "packed runtime animation iframe time is not finite" });
-    else {
-      if (time < 0 || time > duration)
-        issues.push({ index, message: "packed runtime animation iframe time must be within animation duration" });
-      if (time <= previous)
-        issues.push({ index, message: "packed runtime animation iframe times must be unique and sorted" });
-      previous = time;
-    }
-    if (!Number.isFinite(ratio)) {
-      issues.push({ index, message: "packed runtime animation iframe ratio is not finite" });
-    } else if (Math.abs(ratio - readDurationRatio(duration, time)) > 1e-6) {
-      issues.push({ index, message: "packed runtime animation iframe ratio does not match time and duration" });
-    }
-  }
-}
-
 function validatePackedKeyController(
   issues: ClipValidationIssue[],
   controller: PackedRuntimeAnimationKeyController,
@@ -665,8 +578,6 @@ function validatePackedKeyController(
   duration: number,
   times: Float32Array,
   values: Float32Array,
-  iframeTimes: readonly number[],
-  iframeTimesFinite: boolean,
   skeleton: Skeleton | undefined,
   resolvedChannels: Map<string, { track: number; joint: string; property: NormalizedTrackProperty }>
 ): void {
@@ -757,7 +668,6 @@ function validatePackedKeyController(
   if (keyCountValid && timeRangeValid && valueRangeValid) {
     validatePackedControllerTimesAndValues(issues, controller, index, duration, property, times, values);
   }
-  validatePackedSeekTable(issues, controller, index, iframeTimes, iframeTimesFinite, times);
 }
 
 function validatePackedControllerRotationSpace(
@@ -1068,95 +978,6 @@ function validatePackedRotationValues(
   }
 }
 
-function validatePackedSeekTable(
-  issues: ClipValidationIssue[],
-  controller: PackedRuntimeAnimationKeyController,
-  index: number,
-  iframeTimes: readonly number[],
-  iframeTimesFinite: boolean,
-  times: Float32Array
-): void {
-  const targetName = controllerTargetName(controller);
-  const lower = asUint32Array(controller.seekTable?.iframeLowerKeys);
-  const upper = asUint32Array(controller.seekTable?.iframeUpperKeys);
-  if (!lower || !upper) {
-    issues.push({
-      track: index,
-      joint: targetName,
-      property: controller.property,
-      message: "packed key controller seek table must contain Uint32Array iframe keys"
-    });
-    return;
-  }
-  if (lower.length !== iframeTimes.length || upper.length !== iframeTimes.length) {
-    issues.push({
-      track: index,
-      joint: targetName,
-      property: controller.property,
-      message: "packed seek table length must match iframe table length"
-    });
-  }
-  const count = Math.min(lower.length, upper.length);
-  for (let iframe = 0; iframe < count; iframe += 1) {
-    const lowerKey = lower[iframe]!;
-    const upperKey = upper[iframe]!;
-    if (
-      !Number.isInteger(lowerKey) ||
-      !Number.isInteger(upperKey) ||
-      lowerKey < 0 ||
-      upperKey < 0 ||
-      lowerKey >= controller.keyCount ||
-      upperKey >= controller.keyCount
-    ) {
-      issues.push({
-        track: index,
-        joint: targetName,
-        property: controller.property,
-        message: "packed seek table key index is out of range"
-      });
-      return;
-    }
-    if (lowerKey > upperKey) {
-      issues.push({
-        track: index,
-        joint: targetName,
-        property: controller.property,
-        message: "packed seek table lower key must not exceed upper key"
-      });
-      return;
-    }
-  }
-  if (!iframeTimesFinite || !canValidatePackedSeekTableAgainstTimes(controller, times)) return;
-
-  const trackTimes = times.subarray(controller.timeOffset, controller.timeOffset + controller.keyCount);
-  for (let iframe = 0; iframe < count; iframe += 1) {
-    if (!isPackedTrackTimeBracket(trackTimes, iframeTimes[iframe]!, lower[iframe]!, upper[iframe]!)) {
-      issues.push({
-        track: index,
-        joint: targetName,
-        property: controller.property,
-        message: "packed seek table does not match key times"
-      });
-      return;
-    }
-  }
-}
-
-function canValidatePackedSeekTableAgainstTimes(
-  controller: PackedRuntimeAnimationKeyController,
-  times: Float32Array
-): boolean {
-  if (!Number.isInteger(controller.timeOffset) || !Number.isInteger(controller.keyCount) || controller.keyCount <= 0)
-    return false;
-  if (controller.timeOffset < 0 || controller.timeOffset + controller.keyCount > times.length) return false;
-  for (let key = 0; key < controller.keyCount; key += 1) {
-    const time = times[controller.timeOffset + key];
-    if (!Number.isFinite(time)) return false;
-    if (key > 0 && time! <= times[controller.timeOffset + key - 1]!) return false;
-  }
-  return true;
-}
-
 function validateFiniteNumberArray(issues: ClipValidationIssue[], values: Float32Array, label: string): void {
   if (!hasFiniteArrayLikeComponents(values, values.length))
     issues.push({ message: `${label} must contain finite numbers` });
@@ -1167,11 +988,6 @@ function hasFiniteArrayLikeComponents(values: ArrayLike<number>, count: number):
     if (!Number.isFinite(values[index])) return false;
   }
   return true;
-}
-
-function readDurationRatio(duration: number, time: number): number {
-  if (!Number.isFinite(duration) || duration <= 0) return 0;
-  return clamp(Number.isFinite(time) ? time / duration : 0, 0, 1);
 }
 
 function resolvePackedTrackJointIndex(skeleton: Skeleton, controller: PackedRuntimeAnimationKeyController): number {
@@ -1239,10 +1055,6 @@ function asReadonlyArray<T>(value: readonly T[] | undefined): readonly T[] | nul
 
 function asFloat32Array(value: unknown): Float32Array | null {
   return value instanceof Float32Array ? value : null;
-}
-
-function asUint32Array(value: unknown): Uint32Array | null {
-  return value instanceof Uint32Array ? value : null;
 }
 
 function freezeNumberArray(values: Iterable<number> | ArrayLike<number>): readonly number[] {

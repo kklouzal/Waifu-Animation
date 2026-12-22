@@ -10,7 +10,7 @@ import type {
 } from "./runtime.js";
 import { AnimationRuntime } from "./runtime.js";
 import type { Skeleton } from "./skeleton.js";
-import { type PackedRuntimeAnimation, validatePackedRuntimeAnimation } from "./packed-runtime.js";
+import { type PackedRuntimeAnimation, packedAnimationClip, validatePackedRuntimeAnimation } from "./packed-runtime.js";
 import { markPackedAnimationValidated } from "./packed-validation.js";
 import {
   copyModelPoseViewToMat4Array,
@@ -64,7 +64,7 @@ export class WasmAnimationRuntimeBackend implements AnimationRuntimeBackend {
   private readonly arena: WasmPoseArenaContext;
   private readonly bindings = new Map<string, LayerBinding>();
   private readonly assets = new Map<AnimationClip, SharedClipAsset>();
-  private readonly prepared = new WeakMap<AnimationClip, PackedRuntimeAnimation>();
+  private readonly adopted = new WeakMap<AnimationClip, PackedRuntimeAnimation>();
   private readonly freeSlots: number[];
   private readonly freeMaskSlots: number[];
   private readonly compositionA: number;
@@ -120,33 +120,25 @@ export class WasmAnimationRuntimeBackend implements AnimationRuntimeBackend {
   }
 
   /**
-   * Takes `packed`, buildPackedRuntimeAnimation(clip, skeleton) made elsewhere (in a worker, say), for `clip`'s asset:
-   * it is validated against this skeleton now, so binding the clip later uploads it without building or validating it
-   * on that frame. The backend owns `packed` from here: callers must not change its buffers. A clip prepared again
-   * takes the new form; a clip never prepared is built when it is first bound.
+   * The clip to give layers for `packed`, buildPackedRuntimeAnimation's result for this skeleton made elsewhere (in a
+   * worker, say). Its tracks are views on the packed keys, so the keys exist once, and binding it uploads them without
+   * building anything on that frame. The backend owns `packed` from here: callers must not change its buffers. It is
+   * validated against this skeleton now, unless `validated` says that it is as the builder returned it for an equal
+   * skeleton (a caller's own worker): validating again takes as long as building. Lives as long as the returned clip.
    */
-  preparePackedClip(clip: AnimationClip, packed: PackedRuntimeAnimation): void {
+  adoptPackedClip(packed: PackedRuntimeAnimation, options: { validated?: boolean } = {}): AnimationClip {
     if (this.disposed) throw new Error("WASM animation runtime backend is disposed");
-    if (
-      packed.id !== clip.id ||
-      packed.duration !== clip.duration ||
-      packed.loop !== (clip.loop ?? false) ||
-      packed.keyControllers.length !== clip.tracks.length
-    ) {
-      throw new Error(`packed runtime animation ${packed.id} was not built from clip ${clip.id}`);
+    if (!options.validated) {
+      const issues = validatePackedRuntimeAnimation(packed, this.skeleton);
+      if (issues.length > 0) {
+        throw new Error(
+          `packed runtime animation is invalid for this skeleton: ${issues.map((issue) => issue.message).join("; ")}`
+        );
+      }
     }
-    const issues = validatePackedRuntimeAnimation(packed, this.skeleton);
-    if (issues.length > 0) {
-      throw new Error(
-        `packed runtime animation is invalid for this skeleton: ${issues.map((issue) => issue.message).join("; ")}`
-      );
-    }
-    this.prepared.set(clip, packed);
-  }
-
-  /** Drops `clip`'s prepared form (a bound asset keeps its own until released); it is built when next bound. */
-  releasePreparedPackedClip(clip: AnimationClip): void {
-    this.prepared.delete(clip);
+    const clip = packedAnimationClip(packed);
+    this.adopted.set(clip, packed);
+    return clip;
   }
 
   removeLayer(id: string): void {
@@ -313,10 +305,10 @@ export class WasmAnimationRuntimeBackend implements AnimationRuntimeBackend {
       existing.references += 1;
       return existing;
     }
-    const prepared = this.prepared.get(clip);
-    if (prepared) markPackedAnimationValidated(prepared, this.skeleton);
-    const asset = prepared
-      ? this.kernel.createPackedClipAsset(this.skeleton, prepared)
+    const packed = this.adopted.get(clip);
+    if (packed) markPackedAnimationValidated(packed, this.skeleton);
+    const asset = packed
+      ? this.kernel.createPackedClipAsset(this.skeleton, packed)
       : this.kernel.createPackedClipAssetFromClip(this.skeleton, clip);
     const shared = { clip, asset, references: 1 };
     this.assets.set(clip, shared);

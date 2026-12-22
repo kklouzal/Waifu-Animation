@@ -310,7 +310,6 @@ export async function runCoreSamplingPackedTests(rawAnimationFixtures: {
   assert.equal(packedRuntimeAnimation.archive.clipName, "Packed Unsorted");
   assert.equal(packedRuntimeAnimation.archive.trackCount, 4);
   assert.equal(packedRuntimeAnimation.archive.keyCount, 9);
-  assert.equal(packedRuntimeAnimation.archive.iframeCount, 5);
   assert.deepEqual(
     packedRuntimeAnimation.keyControllers.map(
       (controller) =>
@@ -318,21 +317,6 @@ export async function runCoreSamplingPackedTests(rawAnimationFixtures: {
     ),
     ["spine.scale:2", "head.translation:1", "head.rotation:3", "leftUpperArm.rotation:0"],
     "packed runtime animation builder should sort key controllers deterministically by resolved joint and TRS property"
-  );
-  assert.deepEqual(
-    packedRuntimeAnimation.iframeTable.times,
-    [0, 0.5, 1, 1.5, 2],
-    "packed iframe table should collect unique sorted animation key times"
-  );
-  assert.deepEqual(
-    packedRuntimeAnimation.keyControllers[0]!.seekTable,
-    { iframeLowerKeys: Uint32Array.from([0, 0, 0, 1, 1]), iframeUpperKeys: Uint32Array.from([0, 0, 1, 1, 1]) },
-    "packed seek tables should clamp and bracket sparse track keys against global iframes"
-  );
-  assert.deepEqual(
-    packedRuntimeAnimation.keyControllers[1]!.seekTable,
-    { iframeLowerKeys: Uint32Array.from([0, 0, 1, 1, 2]), iframeUpperKeys: Uint32Array.from([0, 1, 1, 2, 2]) },
-    "packed seek tables should mark exact iframe keys and interpolation spans"
   );
   const normalizedDeltaSkeleton = createSkeleton([
     { name: "hips", humanoid: "hips" },
@@ -405,26 +389,11 @@ export async function runCoreSamplingPackedTests(rawAnimationFixtures: {
     true,
     "packed validation without a skeleton should distinguish same-label joint and humanBone targets by kind"
   );
-  const singleKeyPacked = buildPackedRuntimeAnimation(
-    {
-      id: "packed-single-key",
-      duration: 1,
-      tracks: [
-        { humanBone: "head", property: "translation", times: toFloat32Array([0.25]), values: toFloat32Array([1, 2, 3]) }
-      ]
-    },
-    skeleton
-  );
-  assert.deepEqual(
-    singleKeyPacked.keyControllers[0]!.seekTable,
-    { iframeLowerKeys: Uint32Array.of(0), iframeUpperKeys: Uint32Array.of(0) },
-    "single-key packed tracks should seek to their only key"
-  );
   const packedRuntimeStats = getPackedRuntimeAnimationStats(packedRuntimeAnimation);
   assert.equal(packedRuntimeStats.format, PACKED_RUNTIME_ANIMATION_FORMAT);
   assert.equal(packedRuntimeStats.version, PACKED_RUNTIME_ANIMATION_VERSION);
   assert.equal(packedRuntimeStats.packedTrackCount, 4);
-  assert.equal(packedRuntimeStats.iframeCount, 5);
+  assert.equal(packedRuntimeStats.timepointCount, 5, "the tracks' own distinct key times");
   assert.equal(packedRuntimeStats.totalKeyCount, 9);
   assert.deepEqual(
     packedRuntimeStats.perTrack.map((track) => [
@@ -530,26 +499,6 @@ export async function runCoreSamplingPackedTests(rawAnimationFixtures: {
       (issue) => issue.message === "packed key controllers must be sorted"
     ),
     "packed runtime validation should reject out-of-order key controllers"
-  );
-  const staleSeekTablePacked = {
-    ...packedRuntimeAnimation,
-    keyControllers: packedRuntimeAnimation.keyControllers.map((controller, index) =>
-      index === 1
-        ? {
-            ...controller,
-            seekTable: {
-              iframeLowerKeys: new Uint32Array(5),
-              iframeUpperKeys: new Uint32Array(5)
-            }
-          }
-        : controller
-    )
-  } as unknown as typeof packedRuntimeAnimation;
-  assert.ok(
-    validatePackedRuntimeAnimation(staleSeekTablePacked, skeleton).some(
-      (issue) => issue.message === "packed seek table does not match key times"
-    ),
-    "packed runtime validation should reject seek tables stale against packed key times"
   );
   const stalePackedTargetKey = {
     ...packedRuntimeAnimation,

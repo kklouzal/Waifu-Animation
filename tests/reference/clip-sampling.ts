@@ -2,7 +2,6 @@ import { type Quat, clamp, lerpVec3, slerpQuat } from "../../src/math.js";
 import {
   defaultTrackSample,
   normalizedTrackProperty,
-  readClipTimeRatio,
   trackStride,
   type AnimationClip,
   type AnimationTrack,
@@ -24,6 +23,11 @@ import type { Skeleton } from "../../src/skeleton.js";
 // Stateless sampling (`sampleClipToPose`, `sampleTrack`, `sampleTime`) is shared with offline tooling in src/clip-sampling.ts.
 
 type AnimationSamplingMode = "reset" | "coherent-forward" | "seek";
+
+function readClipTimeRatio(clip: AnimationClip, time: number): number {
+  if (!Number.isFinite(clip.duration) || clip.duration <= 0) return 0;
+  return clamp(Number.isFinite(time) ? time / clip.duration : 0, 0, 1);
+}
 
 type AnimationSamplingContextSnapshot = {
   clipId: string | null;

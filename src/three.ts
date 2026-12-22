@@ -719,12 +719,15 @@ export interface ThreeRuntimeClipsForEntryOptions {
   oneShotLane?: "overlay" | "base";
 }
 
-export function createThreeRuntimeClipsForEntry<TEntry extends AnimationManifestEntry>(
-  entry: TEntry,
-  mixer: AnimationMixer,
+/**
+ * Leaves of `animationClip` the tracks `entry` plays in its lane: its root-motion policy, then the lane's mask.
+ * createThreeRuntimeClipsForEntry does this itself; a caller that prepares its tracks elsewhere (a worker) does it there.
+ */
+export function applyThreeRuntimeEntryPolicies(
+  entry: AnimationManifestEntry,
   animationClip: ThreeAnimationClip,
   options: ThreeRuntimeClipsForEntryOptions = {}
-): ThreeRuntimeClip<TEntry>[] {
+): void {
   const preservesResidualPelvisCarrier = isResidualRootCarrier(entry);
   const translationPolicy = readThreeRuntimeRootMotionChannelPolicy(entry, animationClip, "translation");
   const yawPolicy = readThreeRuntimeRootMotionChannelPolicy(entry, animationClip, "yaw");
@@ -734,18 +737,25 @@ export function createThreeRuntimeClipsForEntry<TEntry extends AnimationManifest
   // twist, tilt and sway are pose content (the validator applies the same exemption), not unextracted root turning.
   if (yawPolicy === "stripped-to-in-place" && !preservesResidualPelvisCarrier)
     applyThreeTrackPolicy(animationClip, ROOT_YAW_EXCLUDE_POLICY);
-  if (entry.loop === false && options.oneShotLane === "base") {
+  if (entry.loop !== false || options.oneShotLane === "base")
     applyThreeTrackPolicy(animationClip, AUTHORED_BASE_TRACK_POLICY);
-    animationClip.name = `${entry.id}:base:a`;
-    return [createThreeRuntimeClip(entry, mixer, animationClip, "base", 0)];
-  }
+  else if (!isVerticalTransitionRootCarrier(entry))
+    applyThreeTrackPolicy(animationClip, OVERLAY_UPPER_BODY_TRACK_POLICY);
+}
+
+export function createThreeRuntimeClipsForEntry<TEntry extends AnimationManifestEntry>(
+  entry: TEntry,
+  mixer: AnimationMixer,
+  animationClip: ThreeAnimationClip,
+  options: ThreeRuntimeClipsForEntryOptions = {}
+): ThreeRuntimeClip<TEntry>[] {
+  applyThreeRuntimeEntryPolicies(entry, animationClip, options);
   if (entry.loop === false) {
-    if (!isVerticalTransitionRootCarrier(entry)) applyThreeTrackPolicy(animationClip, OVERLAY_UPPER_BODY_TRACK_POLICY);
-    animationClip.name = `${entry.id}:overlay`;
-    return [createThreeRuntimeClip(entry, mixer, animationClip, "overlay")];
+    const lane = options.oneShotLane ?? "overlay";
+    animationClip.name = lane === "base" ? `${entry.id}:base:a` : `${entry.id}:overlay`;
+    return [createThreeRuntimeClip(entry, mixer, animationClip, lane)];
   }
 
-  applyThreeTrackPolicy(animationClip, AUTHORED_BASE_TRACK_POLICY);
   animationClip.name = `${entry.id}:base:a`;
   const secondClip = animationClip.clone();
   secondClip.name = `${entry.id}:base:b`;

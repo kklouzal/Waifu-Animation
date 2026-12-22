@@ -130,13 +130,6 @@ function samplePackedTrack(
   if (timeSeconds >= lastTime)
     return readPackedTrackValue(animation, controller, lastKey, options.diagnostics, options.diagnosticContext);
 
-  const iframeIndex = findExactPackedIframe(animation.iframeTable.times, timeSeconds);
-  if (iframeIndex >= 0) {
-    const lower = controller.seekTable.iframeLowerKeys[iframeIndex] ?? 0;
-    const upper = controller.seekTable.iframeUpperKeys[iframeIndex] ?? lower;
-    return samplePackedTrackBracket(animation, controller, lower, upper, timeSeconds, options);
-  }
-
   const lower = findLowerKeyInReadonlyArray(animation.times, controller.timeOffset, controller.keyCount, timeSeconds);
   return samplePackedTrackBracket(animation, controller, lower, lower + 1, timeSeconds, options);
 }
@@ -174,19 +167,6 @@ function readPackedTrackValue(
     pushRotationSampleRepairDiagnostic(diagnostics, diagnosticContext, controller, values as Quat, keyIndex);
   if (controller.stride === 4) return normalizeQuat(values as Quat, rotationSampleFallback(controller));
   return repairVec3Sample(controller, values as Vec3, fallback as Vec3, keyIndex, diagnostics, diagnosticContext);
-}
-
-function findExactPackedIframe(times: readonly number[], time: number): number {
-  let low = 0;
-  let high = times.length - 1;
-  while (low <= high) {
-    const mid = (low + high) >>> 1;
-    const value = times[mid]!;
-    if (Object.is(value, time) || value === time) return mid;
-    if (value < time) low = mid + 1;
-    else high = mid - 1;
-  }
-  return -1;
 }
 
 function findLowerKeyInReadonlyArray(

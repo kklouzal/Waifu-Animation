@@ -6,7 +6,6 @@ import {
   cloneNormalizedQuat,
   cloneQuat,
   cloneVec3,
-  clamp,
   multiplyQuat,
   normalizeQuat
 } from "./math.js";
@@ -575,11 +574,6 @@ export function quaternionNormalizationIssue(
   const lengthSquared = length * length;
   if (Math.abs(lengthSquared - 1) > lengthSquaredTolerance) return { kind: "normalized", message: messages.normalized };
   return null;
-}
-
-export function readClipTimeRatio(clip: AnimationClip, time: number): number {
-  if (!Number.isFinite(clip.duration) || clip.duration <= 0) return 0;
-  return clamp(Number.isFinite(time) ? time / clip.duration : 0, 0, 1);
 }
 
 export function readTrackTargetKey(
