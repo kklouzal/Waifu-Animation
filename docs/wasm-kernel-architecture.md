@@ -118,7 +118,7 @@ Required gates:
 
 The SIMD benchmark reports startup, setup, memory, local-to-model, and a retained blend/additive/normalize/local-to-model chain separately. Checksums, max absolute difference, mode, feature bits, and SIMD execution count are mandatory. SIMD remains the selected artifact on supported engines even if one measured row is slower; per-job code inside that artifact may remain scalar until a lane is both exact and useful.
 
-### Dev-01 baseline (2026-07-22 UTC)
+### x64 baseline (2026-07-22 UTC)
 
 Command: `npm run bench:wasm-kernel:simd -- --iterations 5000 --warmup 500 --joints 72`.
 

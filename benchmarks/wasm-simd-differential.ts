@@ -94,7 +94,7 @@ const output = {
     dispatchedJobs: ["local-to-model parent×local matrices", "model×inverse-bind palette matrices"]
   },
   caveats: [
-    "Node/Dev-01 microbenchmark; smoke mode is directional.",
+    "Node microbenchmark on one x64 host; smoke mode is directional.",
     "Retained-chain timing excludes async startup, setup, Transform packing, and final JS materialization.",
     "0xfd byte counts are artifact evidence only; executionMode plus the SIMD-only counter prove selected v128 dispatch executed.",
     "SIMD preference is mandatory when supported even if an individual row is not faster."
