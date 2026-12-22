@@ -67,6 +67,8 @@ export function blendPoses(skeleton: Skeleton, layers: PoseLayer[], options: Ble
   const rotationSums: Quat[] = Array.from({ length: jointCount }, () => [0, 0, 0, 0] as Quat);
   const translationSums = Array.from({ length: jointCount }, () => [0, 0, 0] as [number, number, number]);
   const scaleSums = Array.from({ length: jointCount }, () => [0, 0, 0] as [number, number, number]);
+  // A joint with a parent blends by way of its rest rotation; one without, by the nearer way to the layers before it.
+  const restSides = skeleton.joints.map((joint) => (joint.parentIndex < 0 ? null : joint.rest.rotation));
   let hasAnyLayer = false;
 
   for (const layer of layers) {
@@ -80,7 +82,14 @@ export function blendPoses(skeleton: Skeleton, layers: PoseLayer[], options: Ble
       const maskWeight = readMaskWeight(layer.mask, joint);
       const weight = layerWeight * maskWeight;
       if (!Number.isFinite(weight) || weight <= 0) continue;
-      accumulateTransform(rotationSums[joint]!, translationSums[joint]!, scaleSums[joint]!, poseTransform, weight);
+      accumulateTransform(
+        rotationSums[joint]!,
+        translationSums[joint]!,
+        scaleSums[joint]!,
+        poseTransform,
+        weight,
+        restSides[joint]!
+      );
       totalWeights[joint] = (totalWeights[joint] ?? 0) + weight;
     }
   }
@@ -97,7 +106,8 @@ export function blendPoses(skeleton: Skeleton, layers: PoseLayer[], options: Ble
           translationSums[joint]!,
           scaleSums[joint]!,
           fallbackTransform,
-          restWeight
+          restWeight,
+          restSides[joint]!
         );
         totalWeights[joint] = (totalWeights[joint] ?? 0) + restWeight;
       }
@@ -128,12 +138,14 @@ function accumulateTransform(
   translationSum: [number, number, number],
   scaleSum: [number, number, number],
   transform: Transform,
-  weight: number
+  weight: number,
+  restSide: Quat | null
 ): void {
   const normalizedRotation = normalizeQuat(transform.rotation);
   const hasExistingRotation =
     Math.abs(rotationSum[0]) + Math.abs(rotationSum[1]) + Math.abs(rotationSum[2]) + Math.abs(rotationSum[3]) > 0;
-  const reference = hasExistingRotation ? normalizeQuat(rotationSum, normalizedRotation) : normalizedRotation;
+  const reference =
+    restSide ?? (hasExistingRotation ? normalizeQuat(rotationSum, normalizedRotation) : normalizedRotation);
   const rotation =
     dotQuat(reference, normalizedRotation) < 0
       ? ([-normalizedRotation[0], -normalizedRotation[1], -normalizedRotation[2], -normalizedRotation[3]] as Quat)

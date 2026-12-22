@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 
 import { AnimationSamplingContext, sampleClipToPoseWithContext } from "./reference/clip-sampling.js";
 import { sampleClipToPose } from "../src/clip-sampling.js";
+import { dotQuat, multiplyQuat, normalizeQuat, type Quat } from "../src/math.js";
+import type { Pose } from "../src/pose.js";
 import { additiveDeltaPose, applyAdditivePose, blendPoses, clonePose, normalizePose } from "./reference/pose.js";
 import { buildSkinningMatrixPalette, skinVertices } from "./reference/skinning.js";
 import type { WaifuAnimationWasmKernel } from "./test-api.js";
@@ -1409,7 +1411,79 @@ function assertFloatArrayNearlyEqual(
   }
 }
 
+/**
+ * Two layers whose rotations of one joint pass 180 degrees apart while they crossfade: the joint keeps turning the same
+ * way round (by way of its rest rotation), whichever layer comes first. A joint without a parent takes the nearer way.
+ */
+function assertBlendKeepsItsWayRound(kernel: WaifuAnimationWasmKernel): void {
+  const about = (axis: 0 | 1 | 2, degrees: number): Quat => {
+    const half = (degrees * Math.PI) / 360;
+    const out: Quat = [0, 0, 0, Math.cos(half)];
+    out[axis] = Math.sin(half);
+    return out;
+  };
+  const degreesBetween = (a: Quat, b: Quat): number =>
+    (360 / Math.PI) * Math.acos(Math.min(1, Math.abs(dotQuat(normalizeQuat(a), normalizeQuat(b)))));
+  const limbRest = about(0, 70);
+  const skeleton = createSkeleton([
+    { name: "body", parentIndex: -1 },
+    { name: "limb", parentIndex: 0, rest: { rotation: limbRest } }
+  ]);
+  const posed = (yaw: number, swing: number): Pose => {
+    const pose = clonePose(createRestPose(skeleton));
+    pose[0]!.rotation = about(1, yaw);
+    pose[1]!.rotation = multiplyQuat(limbRest, about(2, swing));
+    return pose;
+  };
+  const arena = kernel.createPoseArenaContext(skeleton, { poseCapacity: 5, maskCapacity: 1, layerCapacity: 3 });
+  const frames = 60;
+  let previous: Quat | null = null;
+  for (let frame = 0; frame <= frames; frame += 1) {
+    const phase = frame / frames;
+    const weight = phase * phase * (3 - 2 * phase);
+    // 140 degrees apart at the start, 220 at the end: they pass 180 where both layers count.
+    const out = posed(170, 80);
+    const into = posed(-170, -60 - 80 * phase);
+    arena.writePose(1, out);
+    arena.writePose(2, into);
+    const layers = [
+      { pose: 1, weight: 1 - weight },
+      { pose: 2, weight }
+    ];
+    assert.equal(arena.blend(layers, { outputPose: 3, threshold: 1 }), WaKernelStatus.Ok);
+    assert.equal(arena.blend([...layers].reverse(), { outputPose: 4, threshold: 1 }), WaKernelStatus.Ok);
+    const blended = arena.copyPoseToTransforms(3);
+    const limb = blended[1]!.rotation;
+    if (previous) {
+      const step = degreesBetween(previous, limb);
+      assert.ok(step < 12, `the joint turned ${step.toFixed(1)} degrees in frame ${frame} of a crossfade`);
+    }
+    previous = limb;
+    assert.ok(
+      degreesBetween(limb, arena.copyPoseToTransforms(4)[1]!.rotation) < 0.05,
+      "a joint's blend must not depend on the order of its layers"
+    );
+    const yaw = degreesBetween(blended[0]!.rotation, about(1, 180));
+    assert.ok(yaw < 10.1, `a joint without a parent must take the nearer way (${yaw.toFixed(1)} degrees off)`);
+    assertPoseNearlyEqual(
+      blended,
+      blendPoses(
+        skeleton,
+        [
+          { pose: out, weight: 1 - weight },
+          { pose: into, weight }
+        ],
+        { threshold: 1 }
+      ),
+      3e-5,
+      "WASM blend of rotations about 180 degrees apart"
+    );
+  }
+  assert.equal(arena.destroy(), WaKernelStatus.Ok);
+}
+
 function assertWasmPoseJobsParity(kernel: WaifuAnimationWasmKernel): void {
+  assertBlendKeepsItsWayRound(kernel);
   for (const jointCount of [1, 3, 4, 5, 8, 9]) {
     const paddedSkeleton = createSkeleton(
       Array.from({ length: jointCount }, (_value, joint) => ({

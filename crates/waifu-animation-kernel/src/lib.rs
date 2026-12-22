@@ -2262,6 +2262,7 @@ pub extern "C" fn wa_blend_poses(
         0.1
     };
     blend_poses_unchecked(
+        record.parents_offset,
         layers_offset,
         layer_count,
         fallback_pose_offset,
@@ -2570,7 +2571,15 @@ fn validate_mask(offset: u32, count: u32, capacity_bytes: u32) -> u32 {
     WA_OK
 }
 
+/// Weighted average of each joint's layers. A rotation is two quaternions, q and -q, and which of them enters the sum
+/// is the way round the blend turns the joint. A joint with a parent takes the one on its rest rotation's side: its
+/// range of motion lies about its rest pose, so the way round is anatomical, the same in every frame while the layers
+/// move, and independent of the layers' order. Chosen by the nearer way between the layers instead, two layers that pass
+/// 180 degrees apart during a crossfade changed the way round there, and the joint flipped in one frame. A joint without
+/// a parent (the body as a whole, which turns freely) takes the nearer way to the layers before it.
+#[allow(clippy::too_many_arguments)]
 fn blend_poses_unchecked(
+    parents_offset: u32,
     layers_offset: u32,
     layer_count: u32,
     fallback_pose_offset: u32,
@@ -2593,6 +2602,9 @@ fn blend_poses_unchecked(
         let mut translation_sum = [0.0f32; 3];
         let mut scale_sum = [0.0f32; 3];
         let mut total_weight = 0.0f32;
+        let rest = read_transform_raw(rest_pose_offset, joint);
+        let is_root = unsafe { read_i32(parents_offset + joint * 4) } < 0;
+        let rest_side = (!is_root).then_some([rest[3], rest[4], rest[5], rest[6]]);
 
         for layer in 0..layer_count {
             let descriptor = layers_offset + layer * BLEND_LAYER_BYTES;
@@ -2618,6 +2630,7 @@ fn blend_poses_unchecked(
                 &mut scale_sum,
                 &transform,
                 weight,
+                rest_side,
             );
             total_weight += weight;
         }
@@ -2626,7 +2639,7 @@ fn blend_poses_unchecked(
         let fallback_raw = if transform_is_finite(&requested_fallback) {
             requested_fallback
         } else {
-            read_transform_raw(rest_pose_offset, joint)
+            rest
         };
         let fallback = normalize_transform(fallback_raw);
         if threshold > 0.0 && (!has_any_layer || total_weight < threshold) {
@@ -2642,6 +2655,7 @@ fn blend_poses_unchecked(
                     &mut scale_sum,
                     &fallback,
                     fallback_weight,
+                    rest_side,
                 );
                 total_weight += fallback_weight;
             }
@@ -2675,11 +2689,14 @@ fn accumulate_transform(
     scale_sum: &mut [f32; 3],
     transform: &[f32; TRANSFORM_COMPONENTS],
     weight: f32,
+    rest_side: Option<[f32; 4]>,
 ) {
     let normalized = normalize_quat(transform[3], transform[4], transform[5], transform[6]);
     let mut rotation = [normalized.0, normalized.1, normalized.2, normalized.3];
     let has_existing = rotation_sum.iter().map(|value| value.abs()).sum::<f32>() > 0.0;
-    let reference = if has_existing {
+    let reference = if let Some(rest) = rest_side {
+        rest
+    } else if has_existing {
         let normalized_sum = normalize_quat(
             rotation_sum[0],
             rotation_sum[1],
