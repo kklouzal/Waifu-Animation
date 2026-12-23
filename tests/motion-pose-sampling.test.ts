@@ -17,6 +17,7 @@ import {
   samplePackedRuntimeAnimationToPose,
   sampleTrack,
   sanitizeQuaternionTrackValues,
+  sliceAnimationTrackWindow,
   toFloat32Array,
   transformPoint,
   validateClip
@@ -858,6 +859,28 @@ export async function runMotionPoseSamplingTests(): Promise<void> {
     false,
     "validateClip should not report duplicate target channels for tracks that do not resolve to a skeleton joint"
   );
+  // Keys a third of a turn apart (some the longer way round), one that is no rotation; the window ends between two.
+  const turns = Array.from({ length: 12 }, (_, key) =>
+    key === 5 ? [0, 0, 0, 0] : [0, Math.sin(key), 0, Math.cos(key)]
+  );
+  const windowed = {
+    humanBone: "spine",
+    property: "rotation",
+    times: Float32Array.from(turns, (_, key) => key * 0.1),
+    values: Float32Array.from(turns.flat())
+  } as const;
+  for (const track of [
+    windowed,
+    { ...windowed, property: "translation", values: windowed.values.slice(0, 36) } as const
+  ]) {
+    const cut = sliceAnimationTrackWindow(track, 0.15, 1.02);
+    const kept = Array.from(track.times).filter((time) => time > 0.15 && time < 1.02);
+    assert.deepEqual(
+      cut.values,
+      [0.15, ...kept, 1.02].flatMap((time) => sampleTrack(track, time)),
+      "a cut track holds what sampling it at each of its keys gives, to the last bit"
+    );
+  }
   assert.throws(
     () => sampleTrack(unsupportedPropertyClip.tracks[0]!, 0),
     /unsupported animation track property visibility/,

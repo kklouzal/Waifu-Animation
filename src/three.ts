@@ -18,7 +18,7 @@ import {
   normalizedTrackProperty,
   trackStride
 } from "./clip.js";
-import { sampleTrack } from "./clip-sampling.js";
+import { sampleTrack, trackKeySampler } from "./clip-sampling.js";
 import { type FootPlantResult, type StationarySupportCompensation, solveTwoBoneIkCorrections } from "./ik.js";
 import {
   type Quat,
@@ -39,6 +39,7 @@ import {
   normalizeQuat,
   normalizeVec3,
   quatFromUnitVectors,
+  quatLength,
   rotateVec3ByQuat,
   scaleVec3,
   smoothStep,
@@ -139,8 +140,8 @@ function foldMissingBoneDeltas(tracks: readonly AnimationTrack[], resolveBone: T
     const merged: AnimationTrack = {
       ...(base ?? folded),
       humanBone: onto,
-      times: Float32Array.from(times),
-      values: Float32Array.from(values)
+      times: new Float32Array(times),
+      values: new Float32Array(values)
     };
     result = result.filter((track) => track !== folded && track !== base).concat(merged);
   }
@@ -492,8 +493,8 @@ export function createThreeAnimationClip(clip: AnimationClip, options: ThreeAnim
       mappedTrackNames.add(trackName);
       const threeTrack = new QuaternionKeyframeTrack(
         trackName,
-        Float32Array.from(sampleWindow.times),
-        Float32Array.from(retargeted.values)
+        new Float32Array(sampleWindow.times),
+        new Float32Array(retargeted.values)
       );
       trackSourceNames[trackName] = `${String(boneName)}.quaternion`;
       return [threeTrack];
@@ -512,8 +513,8 @@ export function createThreeAnimationClip(clip: AnimationClip, options: ThreeAnim
         : null;
     const threeTrack = new VectorKeyframeTrack(
       trackName,
-      Float32Array.from(sampleWindow.times),
-      Float32Array.from(
+      new Float32Array(sampleWindow.times),
+      new Float32Array(
         parentRest
           ? rotateVec3TrackValues(sampleWindow.values, invertQuat(cloneNormalizedQuat(parentRest)))
           : sampleWindow.values
@@ -589,15 +590,14 @@ function retargetNormalizedHumanoidDeltaTrackValues(
     if (isMalformedThreeQuaternion(raw)) invalidSamples += 1;
     const retargeted = normalizeQuat(multiplyQuat(multiplyQuat(pre, normalizeQuat(raw)), post));
     const continuous: Quat = previous ? ensureShortestQuat(previous, retargeted) : retargeted;
-    output.push(...continuous);
+    output.push(continuous[0], continuous[1], continuous[2], continuous[3]);
     previous = continuous;
   }
   return { values: output, invalidSamples };
 }
 
 function isMalformedThreeQuaternion(value: Quat): boolean {
-  if (!value.every(Number.isFinite)) return true;
-  const length = Math.hypot(value[0], value[1], value[2], value[3]);
+  const length = quatLength(value[0], value[1], value[2], value[3]);
   return !Number.isFinite(length) || length <= 1e-8;
 }
 
@@ -628,11 +628,12 @@ export function sliceAnimationTrackWindow(track: AnimationTrack, start: number, 
   const times: number[] = [0];
   const values: number[] = sampleTrack(track, start);
 
-  for (const sourceTime of track.times) {
-    const time = Math.fround(sourceTime - start);
+  const sampleKey = trackKeySampler(track);
+  for (let key = 0; key < track.times.length; key += 1) {
+    const time = Math.fround(track.times[key]! - start);
     if (time <= 0 || time >= duration) continue;
     times.push(time);
-    values.push(...sampleTrack(track, sourceTime));
+    for (const value of sampleKey(key)) values.push(value);
   }
 
   if (duration > 0) {

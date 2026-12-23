@@ -159,16 +159,32 @@ export function cloneNormalizedQuat(value: ArrayLike<number> | undefined, fallba
   return normalizeQuat(cloneQuat(value, fallback));
 }
 
+/**
+ * The length of (x, y, z, w), not finite when one of them is not. Math.hypot's own arithmetic in V8 (scaled by the
+ * largest, Kahan summation), so the result is the same to the last bit there, without the array hypot makes per call:
+ * loading a clip normalizes each of its keys several times.
+ */
+export function quatLength(x: number, y: number, z: number, w: number): number {
+  const largest = Math.max(Math.abs(x), Math.abs(y), Math.abs(z), Math.abs(w));
+  if (largest === 0 || !Number.isFinite(largest)) return largest;
+  const xx = (x / largest) * (x / largest);
+  const yy = (y / largest) * (y / largest);
+  const zz = (z / largest) * (z / largest);
+  const ww = (w / largest) * (w / largest);
+  const two = xx + yy;
+  const third = zz - (two - xx - yy);
+  const three = two + third;
+  return Math.sqrt(three + (ww - (three - two - third))) * largest;
+}
+
 function normalizeFiniteFallbackQuat(fallback: Quat): Quat {
-  if (!hasFiniteComponents(fallback, 4)) return cloneQuat(IDENTITY_QUAT);
-  const length = Math.hypot(fallback[0], fallback[1], fallback[2], fallback[3]);
+  const length = quatLength(fallback[0], fallback[1], fallback[2], fallback[3]);
   if (!Number.isFinite(length) || length <= EPSILON) return cloneQuat(IDENTITY_QUAT);
   return [fallback[0] / length, fallback[1] / length, fallback[2] / length, fallback[3] / length];
 }
 
 export function normalizeQuat(value: Quat, fallback: Quat = IDENTITY_QUAT): Quat {
-  if (!hasFiniteComponents(value, 4)) return normalizeFiniteFallbackQuat(fallback);
-  const length = Math.hypot(value[0], value[1], value[2], value[3]);
+  const length = quatLength(value[0], value[1], value[2], value[3]);
   if (!Number.isFinite(length) || length <= EPSILON) return normalizeFiniteFallbackQuat(fallback);
   return [value[0] / length, value[1] / length, value[2] / length, value[3] / length];
 }

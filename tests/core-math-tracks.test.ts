@@ -24,6 +24,7 @@ import {
   normalizeVec3,
   optimizeRawUserTrack,
   quatFromAxisAngle,
+  quatLength,
   scaleRatio,
   sampleRawUserTrack,
   sampleUserTrack,
@@ -59,6 +60,18 @@ export async function runCoreMathTrackTests(): Promise<void> {
   assert.deepEqual(normalizeQuat([Infinity, 0, 0, 1], [0, 0, 0, 2]), [0, 0, 0, 1]);
   assert.deepEqual(normalizeQuat([0, 0, 0, 0], [Number.NaN, 0, 0, 0]), [0, 0, 0, 1]);
   assert.deepEqual(invertQuat([Number.POSITIVE_INFINITY, 0, 0, 1]), [0, 0, 0, 1]);
+  for (let i = 0; i < 2000; i += 1) {
+    const size = i % 4 === 0 ? 1e-9 : i % 4 === 1 ? 1e6 : 1;
+    const [x, y, z, w] = [
+      Math.sin(i) * size,
+      Math.sin(i * 2.7) * size,
+      i % 5 ? Math.cos(i * 1.3) * size : 0,
+      Math.cos(i)
+    ];
+    assert.equal(quatLength(x, y, z, w), Math.hypot(x, y, z, w), "the length is Math.hypot's to the last bit");
+  }
+  assert.equal(quatLength(0, -0, 0, 0), 0);
+  for (const odd of [Number.NaN, Infinity, -Infinity]) assert.ok(!Number.isFinite(quatLength(0, odd, 1, 0)));
   assert.equal(euclideanModulo(Number.NaN, 1), 0, "NaN modulo inputs should resolve deterministically");
   assert.equal(euclideanModulo(1, Number.POSITIVE_INFINITY), 0, "infinite modulo divisors should not leak NaN");
   assert.equal(euclideanModulo(5, -2), 0, "non-positive modulo divisors should stay clamped to zero");

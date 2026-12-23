@@ -1,4 +1,5 @@
 import {
+  EPSILON,
   type Quat,
   cloneTransform,
   clamp,
@@ -6,6 +7,7 @@ import {
   euclideanModulo,
   lerpVec3,
   normalizeQuat,
+  quatLength,
   slerpQuat
 } from "./math.js";
 import {
@@ -259,6 +261,32 @@ export function sampleTrack(track: AnimationTrack, timeSeconds: number, options:
   return lerpVec3(a as [number, number, number], b as [number, number, number], t);
 }
 
+/**
+ * sampleTrack at one key of the track after the other, in order (`key` 1 and up): each key is read once, though it is
+ * the end of one step and the start of the next.
+ */
+export function trackKeySampler(track: AnimationTrack): (key: number) => number[] {
+  const property = normalizedTrackProperty(track.property);
+  if (!property) throw new Error(`unsupported animation track property ${String(track.property)}`);
+  const stride = trackStride(property);
+  let held = -1;
+  let value: number[] = [];
+  return (key) => {
+    const { times } = track;
+    const time = times[key]!;
+    // The ends are read as they are; of keys at one time the first counts (findLowerKey).
+    if (!(time > times[key - 1]!) || time <= times[0]! || time >= times[times.length - 1]!)
+      return sampleTrack(track, time);
+    const start = held === key - 1 ? value : readTrackValue(track, key - 1, stride, property);
+    const end = readTrackValue(track, key, stride, property);
+    held = key;
+    value = end;
+    // The way from one to the next ends at 1 exactly.
+    if (stride === 4) return slerpQuat(start as Quat, end as Quat, 1);
+    return lerpVec3(start as [number, number, number], end as [number, number, number], 1);
+  };
+}
+
 export function findLowerKey(times: Float32Array, timeSeconds: number): number {
   let low = 1;
   let high = times.length - 1;
@@ -279,10 +307,23 @@ export function readTrackValue(
   diagnosticContext?: Pick<SampleRepairDiagnostic, "track" | "joint" | "index">
 ): number[] {
   const offset = keyIndex * stride;
+  if (stride === 4) {
+    const { values } = track;
+    const value: Quat = [
+      values[offset] ?? 0,
+      values[offset + 1] ?? 0,
+      values[offset + 2] ?? 0,
+      values[offset + 3] ?? 1
+    ];
+    pushRotationSampleRepairDiagnostic(diagnostics, diagnosticContext, track, value, keyIndex);
+    const length = quatLength(value[0], value[1], value[2], value[3]);
+    if (length > EPSILON && Number.isFinite(length)) {
+      return [value[0] / length, value[1] / length, value[2] / length, value[3] / length];
+    }
+    return normalizeQuat(value, rotationSampleFallback(track));
+  }
   const fallback = defaultTrackSample(property);
   const values = fallback.map((value, index) => track.values[offset + index] ?? value);
-  if (stride === 4) pushRotationSampleRepairDiagnostic(diagnostics, diagnosticContext, track, values as Quat, keyIndex);
-  if (stride === 4) return normalizeQuat(values as Quat, rotationSampleFallback(track));
   return repairVec3Sample(
     track,
     values as [number, number, number],
