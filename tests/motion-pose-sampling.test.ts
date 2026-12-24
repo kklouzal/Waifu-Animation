@@ -871,7 +871,9 @@ export async function runMotionPoseSamplingTests(): Promise<void> {
   } as const;
   for (const track of [
     windowed,
-    { ...windowed, property: "translation", values: windowed.values.slice(0, 36) } as const
+    { ...windowed, property: "translation", values: windowed.values.slice(0, 36) } as const,
+    // Times out of order (a clip built by hand; the file reader refuses them).
+    { ...windowed, times: Float32Array.from([0, 0.1, 0.2, 0.6, 0.4, 0.5, 0.3, 0.7, 0.8, 0.9, 1, 1.1]) } as const
   ]) {
     const cut = sliceAnimationTrackWindow(track, 0.15, 1.02);
     const kept = Array.from(track.times).filter((time) => time > 0.15 && time < 1.02);

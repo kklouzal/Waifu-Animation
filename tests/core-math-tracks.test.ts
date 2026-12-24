@@ -66,7 +66,19 @@ export async function runCoreMathTrackTests(): Promise<void> {
     [0, 0, 0, 1],
     "a rotation that is not there takes the fallback"
   );
-  assert.deepEqual(normalizeQuat([] as unknown as typeof nothing), [0, 0, 0, 1]);
+  const given = [
+    [],
+    [0, 0, 1],
+    [0, 0, 0, 2, 0],
+    [0.5, 0.5, 0.5, null],
+    [null, 0, 0, 1],
+    ["1", 0, 0, 1],
+    [0, undefined, 0, 1]
+  ];
+  for (const value of given as unknown as (typeof nothing)[]) {
+    assert.deepEqual(normalizeQuat(value, [0, 2, 0, 0]), [0, 1, 0, 0], "so does one that is not four finite numbers");
+    assert.deepEqual(normalizeQuat(nothing, value), [0, 0, 0, 1], "a fallback that is none is the identity");
+  }
   for (let i = 0; i < 2000; i += 1) {
     const size = i % 4 === 0 ? 1e-9 : i % 4 === 1 ? 1e6 : 1;
     const [x, y, z, w] = [

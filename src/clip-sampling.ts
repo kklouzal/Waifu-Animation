@@ -5,6 +5,7 @@ import {
   clamp,
   ensureShortestQuat,
   euclideanModulo,
+  hasFiniteComponents,
   lerpVec3,
   normalizeQuat,
   quatLength,
@@ -263,12 +264,16 @@ export function sampleTrack(track: AnimationTrack, timeSeconds: number, options:
 
 /**
  * sampleTrack at one key of the track after the other, in order (`key` 1 and up): each key is read once, though it is
- * the end of one step and the start of the next.
+ * the end of one step and the start of the next. Times out of order are sampled one by one: the search for a key lands
+ * where it lands.
  */
 export function trackKeySampler(track: AnimationTrack): (key: number) => number[] {
   const property = normalizedTrackProperty(track.property);
   if (!property) throw new Error(`unsupported animation track property ${String(track.property)}`);
   const stride = trackStride(property);
+  let ordered = true;
+  for (let key = 1; key < track.times.length && ordered; key += 1) ordered = track.times[key]! >= track.times[key - 1]!;
+  if (!ordered) return (key) => sampleTrack(track, track.times[key]!);
   let held = -1;
   let value: number[] = [];
   return (key) => {
@@ -316,7 +321,7 @@ export function readTrackValue(
       values[offset + 3] ?? 1
     ];
     pushRotationSampleRepairDiagnostic(diagnostics, diagnosticContext, track, value, keyIndex);
-    const length = quatLength(value[0], value[1], value[2], value[3]);
+    const length = hasFiniteComponents(value, 4) ? quatLength(value[0], value[1], value[2], value[3]) : 0;
     if (length > EPSILON && Number.isFinite(length)) {
       return [value[0] / length, value[1] / length, value[2] / length, value[3] / length];
     }

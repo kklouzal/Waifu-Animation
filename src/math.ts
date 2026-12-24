@@ -178,19 +178,15 @@ export function quatLength(x: number, y: number, z: number, w: number): number {
 }
 
 function normalizeFiniteFallbackQuat(fallback: Quat): Quat {
-  if (!hasFourComponents(fallback)) return cloneQuat(IDENTITY_QUAT);
+  if (!hasFiniteComponents(fallback, 4)) return cloneQuat(IDENTITY_QUAT);
   const length = quatLength(fallback[0], fallback[1], fallback[2], fallback[3]);
   if (!Number.isFinite(length) || length <= EPSILON) return cloneQuat(IDENTITY_QUAT);
   return [fallback[0] / length, fallback[1] / length, fallback[2] / length, fallback[3] / length];
 }
 
 /** Callers hand over what a rig or a file holds for a bone, which can be nothing at all. */
-function hasFourComponents(value: Quat | undefined): boolean {
-  return value?.length === 4;
-}
-
 export function normalizeQuat(value: Quat, fallback: Quat = IDENTITY_QUAT): Quat {
-  if (!hasFourComponents(value)) return normalizeFiniteFallbackQuat(fallback);
+  if (!hasFiniteComponents(value, 4)) return normalizeFiniteFallbackQuat(fallback);
   const length = quatLength(value[0], value[1], value[2], value[3]);
   if (!Number.isFinite(length) || length <= EPSILON) return normalizeFiniteFallbackQuat(fallback);
   return [value[0] / length, value[1] / length, value[2] / length, value[3] / length];
@@ -451,7 +447,7 @@ export function isFiniteTransform(transform: Transform): boolean {
   );
 }
 
-function hasFiniteComponents(value: ArrayLike<number> | undefined, count: number): boolean {
+export function hasFiniteComponents(value: ArrayLike<number> | undefined, count: number): boolean {
   if (!value || value.length !== count) return false;
   for (let index = 0; index < count; index += 1) {
     if (!Number.isFinite(value[index])) return false;
