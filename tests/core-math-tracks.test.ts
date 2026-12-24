@@ -60,6 +60,13 @@ export async function runCoreMathTrackTests(): Promise<void> {
   assert.deepEqual(normalizeQuat([Infinity, 0, 0, 1], [0, 0, 0, 2]), [0, 0, 0, 1]);
   assert.deepEqual(normalizeQuat([0, 0, 0, 0], [Number.NaN, 0, 0, 0]), [0, 0, 0, 1]);
   assert.deepEqual(invertQuat([Number.POSITIVE_INFINITY, 0, 0, 1]), [0, 0, 0, 1]);
+  const nothing = undefined as unknown as Parameters<typeof normalizeQuat>[0];
+  assert.deepEqual(
+    normalizeQuat(nothing, [0, 0, 0, 2]),
+    [0, 0, 0, 1],
+    "a rotation that is not there takes the fallback"
+  );
+  assert.deepEqual(normalizeQuat([] as unknown as typeof nothing), [0, 0, 0, 1]);
   for (let i = 0; i < 2000; i += 1) {
     const size = i % 4 === 0 ? 1e-9 : i % 4 === 1 ? 1e6 : 1;
     const [x, y, z, w] = [
