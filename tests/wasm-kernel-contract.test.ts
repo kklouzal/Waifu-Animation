@@ -226,6 +226,7 @@ async function assertWasmLocalToModelParity(): Promise<void> {
   );
   assertWasmPoseJobsParity(kernel);
   assertWasmPackedSamplingParity(kernel);
+  assertWasmSmoothSampling(kernel);
   assertReleasedKernelMemoryIsReused(kernel);
   assertPackedClipAssetUpload(kernel);
   assertAdoptedPackedClips(kernel);
@@ -1122,6 +1123,104 @@ function assertWasmPackedSamplingParity(kernel: WaifuAnimationWasmKernel): void 
   edgeContext.destroy();
   edgeAsset.destroy();
   edgeArena.destroy();
+}
+
+/** The smooth way through the keys: exact at each, Catmull-Rom between even ones, straight along a long gap, closed over a loop's seam. */
+function assertWasmSmoothSampling(kernel: WaifuAnimationWasmKernel): void {
+  const skeleton = createSkeleton([{ name: "root" }]);
+  const turn = (degrees: number, sign = 1): number[] => {
+    const half = (degrees * Math.PI) / 360;
+    return [0, sign * Math.sin(half), 0, sign * Math.cos(half)];
+  };
+  // A loop of even keys whose third rotation key is the same turn written with the other sign.
+  const x = [0, 1, 4, 2, 0];
+  const turns = [0, 10, 30, 20, 0];
+  const times = x.map((_, key) => key / 8);
+  const clip: AnimationClip = {
+    id: "smooth",
+    duration: 0.5,
+    loop: true,
+    tracks: [
+      {
+        joint: "root",
+        property: "translation",
+        times: Float32Array.from(times),
+        values: Float32Array.from(x.flatMap((value) => [value, 0, 0]))
+      },
+      {
+        joint: "root",
+        property: "rotation",
+        times: Float32Array.from(times),
+        values: Float32Array.from(turns.flatMap((value, key) => turn(value, key === 2 ? -1 : 1)))
+      }
+    ]
+  };
+  const sampler = (source: AnimationClip) => {
+    const arena = kernel.createPoseArenaContext(skeleton, { poseCapacity: 2 });
+    const asset = kernel.createPackedClipAsset(skeleton, buildPackedRuntimeAnimation(source, skeleton));
+    const context = arena.createPackedSamplingContext(asset);
+    return (time: number, options: { loop: boolean; smooth?: boolean }) => {
+      assert.equal(context.sampleTime(time, 1, options), WaKernelStatus.Ok);
+      const { translation, rotation } = arena.copyPoseToTransforms(1)[0]!;
+      const degrees = (2 * Math.atan2(rotation[1], rotation[3]) * 180) / Math.PI;
+      return { x: translation[0], degrees: ((((degrees + 180) % 360) + 360) % 360) - 180 };
+    };
+  };
+  const near = (actual: number, expected: number, within: number, label: string) =>
+    assert.ok(Math.abs(actual - expected) < within, `${label}: ${actual} for ${expected}`);
+  const sample = sampler(clip);
+  const catmullRom = (p: readonly number[], u: number) =>
+    p[1]! +
+    0.5 *
+      u *
+      (p[2]! - p[0]! + u * (2 * p[0]! - 5 * p[1]! + 4 * p[2]! - p[3]! + u * (3 * (p[1]! - p[2]!) + p[3]! - p[0]!)));
+  for (const [key, value] of x.entries()) {
+    const at = sample(times[key]!, { loop: true, smooth: true });
+    near(at.x, value, 1e-5, `through key ${key}`);
+    near(at.degrees, turns[key]!, 1e-3, `through turn ${key}`);
+  }
+  for (const loop of [true, false]) {
+    for (let key = 0; key < 4; key += 1) {
+      // Round the loop the last key is the first again; a clip that ends goes on straight.
+      const around = (values: readonly number[], index: number) =>
+        index < 0
+          ? loop
+            ? values[3]!
+            : 2 * values[0]! - values[1]!
+          : index > 4
+            ? loop
+              ? values[1]!
+              : 2 * values[4]! - values[3]!
+            : values[index]!;
+      for (const u of [0.2, 0.5, 0.9]) {
+        const at = sample((key + u) / 8, { loop, smooth: true });
+        const keys = (values: readonly number[]) => [-1, 0, 1, 2].map((step) => around(values, key + step));
+        near(at.x, catmullRom(keys(x), u), 1e-4, `between keys ${key} ${u} ${loop}`);
+        near(at.degrees, catmullRom(keys(turns), u), 0.1, `between turns ${key} ${u} ${loop}`);
+        near(
+          sample((key + u) / 8, { loop }).x,
+          x[key]! + (x[key + 1]! - x[key]!) * u,
+          1e-5,
+          `straight ${key} ${u} ${loop}`
+        );
+      }
+    }
+  }
+  // Keys taken out of a still stretch: it stays still up to a short step from the next motion, however long it was.
+  const held = sampler({
+    id: "held",
+    duration: 2.25,
+    tracks: [
+      {
+        joint: "root",
+        property: "translation",
+        times: new Float32Array([0, 2, 2.125, 2.25]),
+        values: new Float32Array([1, 0, 0, 1, 0, 0, 3, 0, 0, 4, 0, 0])
+      }
+    ]
+  });
+  for (const time of [0.5, 1, 1.8, 1.875])
+    near(held(time, { loop: false, smooth: true }).x, 1, 1e-6, `held at ${time}`);
 }
 
 function assertWasmSkinningParity(kernel: WaifuAnimationWasmKernel): void {

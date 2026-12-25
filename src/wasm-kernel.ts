@@ -326,6 +326,11 @@ export type WasmPackedSamplingOptions = {
   loop?: boolean;
   /** Reset all retained lower-key caches before this sample. */
   resetCache?: boolean;
+  /**
+   * A smooth curve through the keys instead of straight ways with a corner at each: exactly through every key,
+   * Catmull-Rom where they are evenly spaced, closed over the seam of a loop. Default false.
+   */
+  smooth?: boolean;
 };
 
 export type WasmPackedSamplingResult = { kind: "wasm-scalar" | "wasm-simd"; status: WaKernelStatus };
@@ -418,6 +423,7 @@ const OPTION_FLAG_FROM_EXCLUDED = 1 << 0;
 const OPTION_FLAG_HAS_ROOT = 1 << 1;
 const SAMPLE_FLAG_LOOP = 1 << 0;
 const SAMPLE_FLAG_RESET_CACHE = 1 << 1;
+const SAMPLE_FLAG_SMOOTH = 1 << 2;
 const SKINNING_FLAG_HAS_REMAPS = 1 << 0;
 const SKINNING_DESCRIPTOR_NORMALS = 1 << 0;
 const SKINNING_DESCRIPTOR_TANGENTS = 1 << 1;
@@ -1713,6 +1719,7 @@ export class WasmPackedClipSamplingContext {
     const loop = options.loop ?? this.asset.animation.loop;
     let flags = loop ? SAMPLE_FLAG_LOOP : 0;
     if (options.resetCache === true) flags |= SAMPLE_FLAG_RESET_CACHE;
+    if (options.smooth === true) flags |= SAMPLE_FLAG_SMOOTH;
     const status = this.kernel.invokePackedJointSample({
       avatarHandle: this.avatarHandle,
       clipHandle: this.asset.handle,
@@ -1773,6 +1780,7 @@ export class WasmPackedClipSamplingContext {
     const loop = !ratio && (requestedLoop ?? this.asset.animation.loop);
     let flags = loop ? SAMPLE_FLAG_LOOP : 0;
     if (options.resetCache === true) flags |= SAMPLE_FLAG_RESET_CACHE;
+    if (options.smooth === true) flags |= SAMPLE_FLAG_SMOOTH;
     const resolvedTime = ratio
       ? Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0)) * this.asset.animation.duration
       : resolvePackedSampleTime(this.asset.animation.duration, value, loop);

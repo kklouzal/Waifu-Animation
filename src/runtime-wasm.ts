@@ -28,6 +28,8 @@ import {
 export type WasmAnimationRuntimeBackendOptions = {
   /** Maximum retained layer/sample slots. Capacity is allocated once. Defaults to 16. */
   maxLayers?: number;
+  /** Play every layer on a smooth curve through its keys (WasmPackedSamplingOptions.smooth). Default false. */
+  smooth?: boolean;
 };
 
 export type CreateWasmAnimationRuntimeOptions = Omit<AnimationRuntimeOptions, "backend"> & {
@@ -60,6 +62,7 @@ const F32_MAX = 3.4028234663852886e38;
 export class WasmAnimationRuntimeBackend implements AnimationRuntimeBackend {
   readonly skeleton: Skeleton;
   readonly maxLayers: number;
+  private readonly smooth: boolean;
   private readonly kernel: WaifuAnimationWasmKernel;
   private readonly arena: WasmPoseArenaContext;
   private readonly bindings = new Map<string, LayerBinding>();
@@ -79,6 +82,7 @@ export class WasmAnimationRuntimeBackend implements AnimationRuntimeBackend {
     this.kernel = kernel;
     this.skeleton = skeleton;
     this.maxLayers = readCapacity(options.maxLayers, 16);
+    this.smooth = options.smooth === true;
     this.compositionA = FIRST_LAYER_SLOT + this.maxLayers;
     this.compositionB = this.compositionA + 1;
     this.additiveDeltaSlot = this.compositionB + 1;
@@ -185,7 +189,7 @@ export class WasmAnimationRuntimeBackend implements AnimationRuntimeBackend {
         const binding = this.bindings.get(layer.id)!;
         this.syncMask(binding, layer.mask);
         if (!binding.sampler) throw new Error(`layer ${layer.id} has no retained WASM sampler`);
-        const status = binding.sampler.sampleTime(layer.time, binding.slot, { loop: layer.loop });
+        const status = binding.sampler.sampleTime(layer.time, binding.slot, { loop: layer.loop, smooth: this.smooth });
         if (status !== WaKernelStatus.Ok) throw new Error(`packed sampling failed with status ${status}`);
         this.wasmSampledLayerCount += 1;
       }
@@ -204,8 +208,11 @@ export class WasmAnimationRuntimeBackend implements AnimationRuntimeBackend {
     const binding = this.bindings.get(layer.id);
     if (!binding?.sampler) throw new Error(`layer ${layer.id} has no retained WASM sampler`);
     const jointIndex = resolveMotionCarrierIndex(this.skeleton, layer.motionCarrier);
-    const fromTransform = binding.sampler.sampleJointTime(fromTime, jointIndex, { loop: layer.loop });
-    const toTransform = binding.sampler.sampleJointTime(toTime, jointIndex, { loop: layer.loop });
+    const fromTransform = binding.sampler.sampleJointTime(fromTime, jointIndex, {
+      loop: layer.loop,
+      smooth: this.smooth
+    });
+    const toTransform = binding.sampler.sampleJointTime(toTime, jointIndex, { loop: layer.loop, smooth: this.smooth });
     const joint = this.skeleton.joints[jointIndex]?.name ?? "";
     return {
       from: { jointIndex, joint, time: fromTime, transform: fromTransform },

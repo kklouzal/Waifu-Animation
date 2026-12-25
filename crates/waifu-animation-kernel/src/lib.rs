@@ -80,6 +80,10 @@ const CORRECTION_FLAG_APPLY_ORIENTATION: u32 = 1 << 4;
 
 const SAMPLE_FLAG_LOOP: u32 = 1 << 0;
 const SAMPLE_FLAG_RESET_CACHE: u32 = 1 << 1;
+/// A clip may end this much (s) after its last key and its loop still closes there.
+const LOOP_END_SLACK: f32 = 1e-3;
+/// Round the corners at the keys (see `round_keys`); without it the way from key to key is straight.
+const SAMPLE_FLAG_SMOOTH: u32 = 1 << 2;
 
 #[cfg(target_arch = "wasm32")]
 unsafe extern "C" {
@@ -815,7 +819,7 @@ fn sample_packed_clip_impl(
     if context.clip_handle != clip_handle {
         return WA_ERR_BAD_HANDLE;
     }
-    if flags & !(SAMPLE_FLAG_LOOP | SAMPLE_FLAG_RESET_CACHE) != 0 {
+    if flags & !(SAMPLE_FLAG_LOOP | SAMPLE_FLAG_RESET_CACHE | SAMPLE_FLAG_SMOOTH) != 0 {
         return WA_ERR_INVALID_ARG;
     }
     let pose_bytes = match validate_pose_job(
@@ -934,16 +938,40 @@ fn sample_packed_clip_impl(
                 descriptor,
                 track_flags,
             );
+            let corners = if flags & SAMPLE_FLAG_SMOOTH != 0 {
+                let track = PackedTrack {
+                    clip,
+                    descriptor,
+                    property,
+                    stride,
+                    key_count,
+                    time_offset,
+                    value_offset,
+                    track_flags,
+                };
+                round_keys(
+                    &track,
+                    lower,
+                    time,
+                    sampled,
+                    other,
+                    flags & SAMPLE_FLAG_LOOP != 0 && duration - last_time < LOOP_END_SLACK,
+                )
+            } else {
+                [0.0; 4]
+            };
             if property == 1 {
-                let rotation = slerp_quat(
-                    [sampled[0], sampled[1], sampled[2], sampled[3]],
-                    [other[0], other[1], other[2], other[3]],
-                    amount,
-                );
-                sampled[..4].copy_from_slice(&rotation);
+                sampled = slerp_quat(sampled, other, amount);
+                if corners != [0.0; 4] {
+                    for component in 0..4 {
+                        sampled[component] += corners[component];
+                    }
+                    sampled = normalize_quat_array(sampled);
+                }
             } else {
                 for component in 0..3 {
-                    sampled[component] += (other[component] - sampled[component]) * amount;
+                    sampled[component] +=
+                        (other[component] - sampled[component]) * amount + corners[component];
                 }
             }
         }
@@ -972,6 +1000,106 @@ fn sample_packed_clip_impl(
     context.last_time_bits = time.to_bits();
     context.sample_count = context.sample_count.wrapping_add(1);
     WA_OK
+}
+
+struct PackedTrack {
+    clip: ClipRecord,
+    descriptor: u32,
+    property: u32,
+    stride: u32,
+    key_count: u32,
+    time_offset: u32,
+    value_offset: u32,
+    track_flags: u32,
+}
+
+impl PackedTrack {
+    fn time(&self, key: u32) -> f32 {
+        unsafe { read_f32(self.clip.times_offset + (self.time_offset + key) * 4) }
+    }
+
+    /// The value at `key`; a rotation on the hemisphere of `near`.
+    fn value_near(&self, key: u32, near: [f32; 4]) -> [f32; 4] {
+        let mut value = read_packed_sample(
+            self.clip,
+            self.value_offset,
+            self.stride,
+            key,
+            self.property,
+            self.descriptor,
+            self.track_flags,
+        );
+        if self.property == 1 && dot_quat(value, near) < 0.0 {
+            for component in &mut value {
+                *component = -*component;
+            }
+        }
+        value
+    }
+}
+
+/// What rounds off the straight way from key `lower` (`a`) to the next one (`b`) at `time`. Straight ways change their
+/// speed at each key in one go. Around a key that change is spread over a span to either side, as long as the shorter of
+/// the two ways that meet there: the curve goes exactly through every key and leaves it with the mean of both speeds.
+/// With evenly spaced keys it is the Catmull-Rom curve. A long way (keys taken out where it was straight) stays
+/// straight but for its ends, and a key held beside a near one is not overshot from afar. `closed`: the last key is the
+/// first one of the next round, so that corner is rounded too; without it the clip starts and ends straight.
+fn round_keys(
+    track: &PackedTrack,
+    lower: u32,
+    time: f32,
+    a: [f32; 4],
+    b: [f32; 4],
+    closed: bool,
+) -> [f32; 4] {
+    let mut out = [0.0; 4];
+    let last = track.key_count - 1;
+    let start = track.time(lower);
+    let end = track.time(lower + 1);
+    let gap = end - start;
+    if gap <= 0.0 || track.key_count < 3 {
+        return out;
+    }
+    let closed = closed && track.time(0) <= 0.0;
+    let b = if track.property == 1 && dot_quat(a, b) < 0.0 {
+        [-b[0], -b[1], -b[2], -b[3]]
+    } else {
+        b
+    };
+    // The way before key `lower`, and the one after the next key: from one key to another.
+    let before = if lower > 0 {
+        Some((lower - 1, lower))
+    } else if closed {
+        Some((last - 1, last))
+    } else {
+        None
+    };
+    let after = if lower + 1 < last {
+        Some((lower + 1, lower + 2))
+    } else if closed {
+        Some((0, 1))
+    } else {
+        None
+    };
+    for (way, near, away, sign) in [(before, a, time - start, -1.0), (after, b, end - time, 1.0)] {
+        let Some((from, to)) = way else { continue };
+        let other_gap = track.time(to) - track.time(from);
+        let span = gap.min(other_gap);
+        if span <= 0.0 || away >= span {
+            continue;
+        }
+        let u = away / span;
+        let amount = sign * 0.5 * span * u * (1.0 - u) * (1.0 - u);
+        // Both ends of that way on the hemisphere of the key the two ways share.
+        let start_value = track.value_near(from, near);
+        let end_value = track.value_near(to, near);
+        for component in 0..4 {
+            out[component] += amount
+                * ((b[component] - a[component]) / gap
+                    - (end_value[component] - start_value[component]) / other_gap);
+        }
+    }
+    out
 }
 
 fn find_packed_lower_key(clip: ClipRecord, time_offset: u32, key_count: u32, time: f32) -> u32 {
@@ -1012,6 +1140,16 @@ fn read_packed_sample(
 ) -> [f32; 4] {
     let base = clip.values_offset + (value_offset + key * stride) * 4;
     if property == 1 {
+        let value = [
+            unsafe { read_f32(base) },
+            unsafe { read_f32(base + 4) },
+            unsafe { read_f32(base + 8) },
+            unsafe { read_f32(base + 12) },
+        ];
+        // Nearly every key is a unit rotation already; one that is not finite never is.
+        if (dot_quat(value, value) - 1.0).abs() < 1e-6 {
+            return value;
+        }
         let fallback = if track_flags & 2 != 0 {
             [0.0, 0.0, 0.0, 1.0]
         } else if track_flags & 1 != 0 {
@@ -1019,15 +1157,7 @@ fn read_packed_sample(
         } else {
             [0.0, 0.0, 0.0, 1.0]
         };
-        normalize_quat_with_fallback(
-            [
-                unsafe { read_f32(base) },
-                unsafe { read_f32(base + 4) },
-                unsafe { read_f32(base + 8) },
-                unsafe { read_f32(base + 12) },
-            ],
-            fallback,
-        )
+        normalize_quat_with_fallback(value, fallback)
     } else {
         let fallback = if property == 2 { 1.0 } else { 0.0 };
         [

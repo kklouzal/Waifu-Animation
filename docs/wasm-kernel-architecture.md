@@ -59,6 +59,7 @@ Pose blend/additive/normalize, packed sampling, procedural corrections, and CPU 
 - Model poses and palettes are contiguous column-major matrices.
 - Immutable skeleton parents, packed tracks/times/values, inverse binds, remaps, indices, and weights are copied at setup.
 - Sampling contexts retain coherent lower-key cursors and explicit reset state.
+- Between keys the way is straight (quaternions: slerp), as in Ozz. With the smooth flag (`smooth` in the sampling and runtime backend options) the corners at the keys are rounded: the curve goes exactly through every key, is Catmull-Rom where keys are evenly spaced, stays straight along a long gap, and closes over the seam of a loop.
 - Every job validates handles, generations, capacities, alignment, bounds, hierarchy/ranges, and output aliasing before execution.
 - Pose arenas and typed views survive memory growth through one memory-buffer/epoch contract. Callers refresh only when `wa_memory_epoch` or `wa_refresh_views_required` changes.
 - Setup may grow linear memory; steady-state jobs do not allocate or grow memory.
